@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>골프 스윙 분석기</title>
-<meta name="claude:search" content="카메라를 켜 두면 어드레스와 스윙을 스스로 감지해 녹화하고, 오른쪽 측후방(다운더라인, 타깃 방향을 바라보는 시점)에서 찍은 골프 스윙 영상을 올리거나 바로 촬영해도 브라우저에서 자세를 추적해 템포, 척추각 유지, 얼리 익스텐션, 머리 움직임, 무릎 각도, 오버더톱 여부를 점검하는 스윙 분석 도구입니다. 영상 위에 골격, 어드레스 기준선, 손 궤적을 겹쳐 보여 주고 어드레스·탑·임팩트·피니시 장면을 골라 줍니다. 드라이버·우드·아이언·웨지 중 채를 고르면 기준이 바뀝니다. 골프 스윙 분석기, 스윙 코치 앱, 런치모니터 대용 자세 분석기와 비슷합니다.">
+<meta name="claude:search" content="카메라를 켜 두면 어드레스와 스윙을 스스로 감지해 녹화하고, 오른쪽 측후방(다운더라인, 타깃 방향을 바라보는 시점)에서 찍은 골프 스윙 영상을 올리거나 바로 촬영해도 브라우저에서 자세를 추적해 템포, 척추각 유지, 얼리 익스텐션, 머리 움직임, 무릎 각도, 오버더톱 여부를 점검하고, 스윙마다 핵심 원인과 연습 드릴을 코칭하며 음성으로도 알려 주는 스윙 분석 도구입니다. 영상 위에 골격, 어드레스 기준선, 손 궤적을 겹쳐 보여 주고 어드레스·탑·임팩트·피니시 장면을 골라 줍니다. 드라이버·우드·아이언·웨지 중 채를 고르면 기준이 바뀝니다. 골프 스윙 분석기, 스윙 코치 앱, 런치모니터 대용 자세 분석기와 비슷합니다.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@400;500;700&family=Barlow+Condensed:wght@600;700&display=swap" rel="stylesheet">
@@ -73,6 +73,32 @@ body.hasres .pip .ps{font-size:12px;left:4px;right:4px;bottom:4px;padding:2px 4p
 .hero .clubs,.lbar .clubs{color:#fff}
 .hero .clubs button:not([aria-pressed=true]),.lbar .clubs button:not([aria-pressed=true]){background:rgba(255,255,255,.1);color:#fff;border-color:rgba(255,255,255,.3)}
 .lbar .clubs{flex-basis:100%}
+/* coach */
+.coach{background:var(--card);border-radius:16px;padding:14px 16px;margin:0 0 16px}
+.coach h3{font-size:19px;line-height:1.3;margin-bottom:6px}
+.coach p{font-size:15px;margin-top:6px}
+.coach .drill{background:var(--bg);border-radius:12px;padding:10px 14px;margin-top:10px}
+.coach .drill b{display:block;font-size:15px}
+.coach ol{margin:6px 0 0;padding-left:20px;font-size:15px}
+.coach ol li{margin:3px 0}
+.coach .feel{color:var(--flag);font-weight:700}
+.coach .tgt b,.coach .prog b{color:var(--flag)}
+.coach .praise{color:var(--good);font-weight:500}
+#today{background:var(--card)}
+.tgrid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:clamp(16px,3vw,36px)}
+@media(max-width:760px){.tgrid{grid-template-columns:minmax(0,1fr)}}
+.big{font-size:clamp(40px,7vw,64px);line-height:1}
+.spark{display:flex;align-items:flex-end;gap:4px;height:90px;margin-top:12px}
+.spark i{flex:1;min-width:6px;max-width:28px;border-radius:4px 4px 0 0;background:var(--fw2)}
+.spark i.hi{background:var(--good)}.spark i.lo{background:var(--bad)}
+.fr{display:grid;grid-template-columns:8.5em minmax(0,1fr) 3em;gap:8px;align-items:center;font-size:15px;margin:6px 0}
+.fr span:last-child{text-align:right;color:var(--mut)}
+.fr .bb{height:14px;border-radius:99px;background:var(--line);overflow:hidden}
+.fr .bb i{display:block;height:100%;background:var(--flag)}
+.plan{margin:8px 0 0;padding-left:22px}
+.plan li{margin:6px 0}
+.tchips{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
+.tchips span{background:var(--bg);border-radius:99px;padding:3px 12px;font-size:14px}
 /* busy */
 #busy{background:var(--fw);color:#fff}
 .bar{height:12px;border-radius:99px;background:rgba(255,255,255,.18);overflow:hidden;margin-top:14px}
@@ -210,6 +236,7 @@ footer{font-size:13px;color:var(--mut)}
    <div class="st" id="liveSt" aria-live="polite">카메라 준비 중…</div>
    <button id="flipBtn">카메라 전환</button>
    <label class="chk"><input type="checkbox" id="snd" checked>소리</label>
+   <label class="chk"><input type="checkbox" id="voice" checked>음성 코칭</label>
    <button id="stopBtn">카메라 끄기</button>
    <div class="clubs" aria-label="채 선택"></div>
   </div>
@@ -254,6 +281,7 @@ footer{font-size:13px;color:var(--mut)}
    <div class="clubs" style="margin-bottom:14px" aria-label="채 선택"></div>
    <div class="score"><span class="num" id="score">–</span><div><h3 id="verdict">분석 결과</h3><p id="sub"></p></div></div>
    <div class="tempo" id="tempo"></div>
+   <div class="coach" id="coachBox" hidden></div>
    <ul class="checks" id="checks"></ul>
    <div class="err" id="err" hidden></div>
    <label class="btn pri again">다음 스윙 촬영<input type="file" id="cap2" accept="video/*" capture="environment"></label>
@@ -267,6 +295,14 @@ footer{font-size:13px;color:var(--mut)}
     <select id="slow"><option value="1">일반 속도</option><option value="2">슬로모션 1/2</option><option value="4">슬로모션 1/4</option><option value="8">슬로모션 1/8</option></select>
    </div>
   </aside>
+ </div>
+</section>
+
+<section class="band" id="today" hidden>
+ <div class="wrap">
+  <h2>오늘의 연습 정리</h2>
+  <div class="tgrid" id="todayBody"></div>
+  <p style="margin-top:16px"><button id="todayClear">오늘 기록 지우기</button></p>
  </div>
 </section>
 
@@ -337,6 +373,7 @@ document.addEventListener('click', e => {
   drawClubs(); onClub();
 });
 drawClubs();
+setTimeout(() => { try { renderToday(); } catch (e) {} }, 0);
 let curSess = -1;
 async function ensureMode(m) { if (lmk && mode !== m) { await lmk.setOptions({ runningMode: m }); mode = m; } }
 
@@ -413,8 +450,11 @@ async function loadClip(url, hint) {
     await openSrc(url);
     if (!lmk) { progress(0, '분석 엔진 불러오는 중…'); await engineReady; }
     await ensureMode('IMAGE');
+    curId = Date.now();
     await analyseVideo(hint);
-    sessions.push({ url, frames, W, H, dur, club, score: A && !A.fail ? A.score : null, ratio: A && !A.fail ? A.back / A.down : null });
+    logSwing(curId);
+    renderToday();
+    sessions.push({ id: curId, url, frames, W, H, dur, club, score: A && !A.fail ? A.score : null, ratio: A && !A.fail ? A.back / A.down : null });
     while (sessions.length > 15) { const o = sessions.shift(); URL.revokeObjectURL(o.url); }
     curSess = sessions.length - 1;
     await showResult(isLive);
@@ -436,7 +476,7 @@ $('hist').addEventListener('click', async e => {
   const b = e.target.closest('button'); if (!b || busy) return;
   const x = sessions[+b.dataset.i]; if (!x) return;
   busy = true;
-  try { await openSrc(x.url); frames = x.frames; curSess = +b.dataset.i; club = x.club; drawClubs(); build(); } finally { busy = false; }
+  try { await openSrc(x.url); frames = x.frames; curSess = +b.dataset.i; club = x.club; curId = x.id; drawClubs(); build(); } finally { busy = false; }
   await showResult(false);
 });
 for (const id of ['cap', 'pick', 'cap2', 'pick2']) $(id).addEventListener('change', e => { const f = e.target.files[0]; e.target.value = ''; onFile(f); });
@@ -596,8 +636,175 @@ function evalChecks() {
   } else C.push({ id: 'path', name: '스윙 궤도', st: 'na', v: '측정 불가', msg: '손 궤적이 충분히 잡히지 않았어요. 손이 몸에 가려지지 않는 각도에서 찍어 보세요.', tip: '' });
   A.checks = C;
   A.slow = slow;
+  A.m = { r, a0, lo, hi, dI, dT, e, mag, hT, hI, loss, o: offs.length >= 3 ? offs.reduce((a, b) => a + b, 0) / offs.length : null, sp0: CL.sp[0], h0: CL.head[0] };
   const sc = C.filter(c => c.st !== 'na');
   A.score = Math.round(sc.reduce((a, c) => a + (c.st === 'good' ? 100 : c.st === 'ok' ? 65 : 25), 0) / (sc.length || 1));
+  A.id = curId;
+  A.coach = coachFor(A, prevEntry(curId));
+}
+let curId = null;
+
+/* ---------- coach ---------- */
+const DR = {
+  wall: { name: '엉덩이 벽 드릴', steps: ['벽(또는 골프백)을 등지고 어드레스해 엉덩이가 살짝 닿게 서요.', '백스윙 때 오른쪽 엉덩이, 다운스윙부터는 왼쪽 엉덩이가 벽에 닿은 채로 돌아요.', '팔짱 끼고 10번 → 클럽 들고 하프 스윙 10번.'], feel: '엉덩이는 뒤에 남기고 가슴만 공 위에서 돈다', reps: '빈 스윙 20회' },
+  headStick: { name: '머리 고정 드릴', steps: ['어드레스 때 머리 바로 앞(공 쪽)에 우산이나 클럽을 세워 둔다고 상상해요.', '머리가 그 막대에 닿거나 멀어지지 않게 하프 스윙을 해요.', '공이 맞은 뒤 한 박자 더 공 자리를 보고 고개를 들어요.'], feel: '공이 떠난 자리를 끝까지 본다', reps: '하프 스윙 15회' },
+  kneeBall: { name: '뒷무릎 버티기 드릴', steps: ['어드레스 무릎 각도를 그대로 둔 채, 뒷무릎 바깥쪽에 공을 끼운 느낌을 만들어요.', '백스윙에서 골반만 돌리고 무릎은 공 쪽을 향한 채 버텨요.', '탑에서 1초 멈춰 이 앱으로 무릎 각도를 확인해요.'], feel: '뒷무릎은 버티고 골반만 돈다', reps: '백스윙 멈춤 10회 + 하프 스윙 10회' },
+  pumpTop: { name: '탑 1초 멈춤 드릴', steps: ['백스윙 탑에서 "하나" 세며 1초 멈춰요.', '왼발을 디디는 하체부터 출발하고, 팔은 따라 내려오게 해요.', '익숙해지면 멈춤 없이 같은 리듬으로 이어서 쳐요.'], feel: '탑에서 한 박자 쉬고, 아래부터 출발', reps: '멈춤 스윙 10회 → 연속 스윙 10회' },
+  elbow: { name: '오른 팔꿈치 + 헤드커버 드릴', steps: ['공 바깥쪽(내 반대편) 한 뼘 앞에 헤드커버를 놓아요.', '다운스윙 첫 동작에서 오른 팔꿈치를 오른쪽 옆구리로 먼저 떨어뜨려요.', '헤드커버를 건드리지 않고 공만 맞히면 성공이에요.'], feel: '손은 몸 쪽으로, 클럽은 안쪽에서 들어온다', reps: '하프 스윙 15회' },
+  tempoCount: { name: '3:1 박자 드릴', steps: ['"하나-둘-셋"에 백스윙 탑, "넷"에 임팩트로 소리 내어 세요.', '하프 스윙부터 시작해 풀스윙으로 늘려요.', '이 앱 템포가 2.7~3.3 : 1 안에 들어오면 성공이에요.'], feel: '올라갈 땐 천천히, 내려올 땐 한 번에', reps: '10회씩 3세트' },
+  tempoGo: { name: '연속 스윙 드릴', steps: ['멈추지 않고 백스윙과 다운스윙을 이어서 빈 스윙을 5번 연속 해요.', '탑에서 멈추는 느낌 없이 하체가 먼저 방향을 바꿔요.', '공 앞에서도 같은 리듬으로 쳐요.'], feel: '탑은 멈추는 곳이 아니라 방향이 바뀌는 곳', reps: '5회 연속 × 4세트' },
+  setupUp: { name: '셋업 각도 만들기', steps: ['클럽을 등에 대고 머리·등·꼬리뼈 세 곳이 닿게 서요.', '그 상태로 골반에서 접어 몸을 숙여요(허리를 굽히지 않기).', '팔을 툭 떨어뜨린 자리에서 그립을 잡아요.'], feel: '허리가 아니라 골반에서 접는다', reps: '샷 전마다 1회' },
+  setupDown: { name: '셋업 높이 찾기', steps: ['무릎은 살짝만 굽히고 가슴을 조금 세워요.', '공과의 거리를 지금보다 한 뼘 정도 늘려요.', '체중이 발 중앙(신발 끈 위)에 오는지 확인해요.'], feel: '가슴은 세우고 체중은 발 중앙', reps: '샷 전마다 1회' },
+  keep: { name: '좋은 스윙 굳히기', steps: ['같은 프리샷 루틴(타깃 보기 → 숨 한 번 → 어드레스)을 매번 반복해요.', '지금 스윙을 3번 연속 비슷한 점수로 만들어 보세요.'], feel: '지금 느낌 그대로', reps: '3번 연속 80점 이상' }
+};
+const FN = { setupUp: '셋업(너무 섬)', setupDown: '셋업(너무 숙임)', tempoFast: '템포 급함', tempoSlow: '템포 느림', standUp: '임팩트 때 일어섬', dive: '공 쪽으로 덤빔', topTilt: '탑에서 축 흔들림', ee: '얼리 익스텐션', headUp: '머리 들림', headDown: '머리 내려감', headToe: '머리 앞쏠림', headHeel: '머리 뒤로 빠짐', knee: '뒷무릎 펴짐', ott: '오버더톱' };
+const pct = x => Math.round(x * 100);
+function faults(A) {
+  const m = A.m, C = Object.fromEntries(A.checks.map(c => [c.id, c.st])), sv = id => C[id] === 'bad' ? 2 : C[id] === 'ok' ? 1 : 0, F = {};
+  if (sv('addr')) F[m.a0 < m.lo ? 'setupUp' : 'setupDown'] = sv('addr');
+  if (sv('tempo')) F[m.r < 2.5 ? 'tempoFast' : 'tempoSlow'] = sv('tempo');
+  if (sv('spine')) { if (m.dI < -m.sp0) F.standUp = sv('spine'); else if (m.dI > m.sp0) F.dive = sv('spine'); else F.topTilt = sv('spine'); }
+  if (sv('hip')) F.ee = sv('hip');
+  if (sv('head')) { const q = Math.hypot(m.hI.x, m.hI.y) >= Math.hypot(m.hT.x, m.hT.y) ? m.hI : m.hT; F[Math.abs(q.y) >= Math.abs(q.x) ? (q.y < 0 ? 'headUp' : 'headDown') : (q.x > 0 ? 'headToe' : 'headHeel')] = sv('head'); }
+  if (sv('knee')) F.knee = sv('knee');
+  if (sv('path')) F.ott = sv('path');
+  return F;
+}
+const MET = {
+  setupUp: { l: '어드레스 숙임', v: m => m.a0, u: '°', goal: m => `${m.lo}~${m.hi}°`, low: false },
+  setupDown: { l: '어드레스 숙임', v: m => m.a0, u: '°', goal: m => `${m.lo}~${m.hi}°`, low: true },
+  tempoFast: { l: '템포', v: m => m.r, u: ':1', goal: () => '3:1 근처', low: false, d: 1 },
+  tempoSlow: { l: '템포', v: m => m.r, u: ':1', goal: () => '3:1 근처', low: true, d: 1 },
+  standUp: { l: '척추각 변화', v: m => Math.abs(m.dI), u: '°', goal: m => `${m.sp0}° 이내`, low: true },
+  dive: { l: '척추각 변화', v: m => Math.abs(m.dI), u: '°', goal: m => `${m.sp0}° 이내`, low: true },
+  topTilt: { l: '탑 척추각 변화', v: m => Math.abs(m.dT), u: '°', goal: () => '6° 이내', low: true },
+  ee: { l: '골반 앞 이동', v: m => pct(m.e), u: '%', goal: () => '6% 이하', low: true },
+  headUp: { l: '머리 이동', v: m => pct(m.mag), u: '%', goal: m => `${pct(m.h0)}% 이하`, low: true },
+  headDown: { l: '머리 이동', v: m => pct(m.mag), u: '%', goal: m => `${pct(m.h0)}% 이하`, low: true },
+  headToe: { l: '머리 이동', v: m => pct(m.mag), u: '%', goal: m => `${pct(m.h0)}% 이하`, low: true },
+  headHeel: { l: '머리 이동', v: m => pct(m.mag), u: '%', goal: m => `${pct(m.h0)}% 이하`, low: true },
+  knee: { l: '뒷무릎 펴짐', v: m => m.loss, u: '°', goal: () => '6° 이하', low: true },
+  ott: { l: '다운스윙 손 바깥 이동', v: m => pct(m.o || 0), u: '%', goal: () => '5% 이하', low: true }
+};
+function coachFor(A, prev) {
+  const m = A.m, F = faults(A), CL = CLUBS[A.club], has = k => !!F[k];
+  let c;
+  if ((F.setupUp || F.setupDown) === 2)
+    c = { key: F.setupUp ? 'setupUp' : 'setupDown', title: '셋업부터 바로잡아요', why: `어드레스 숙임이 ${fmt(m.a0, 0)}°로 ${CL.name} 기준(${m.lo}~${m.hi}°)에서 벗어나 있어요. 시작 자세가 어긋나면 스윙 중에 몸이 보정하느라 다른 문제가 따라와요.`, dr: F.setupUp ? 'setupUp' : 'setupDown' };
+  else if (has('ee') && (has('standUp') || has('headUp')))
+    c = { key: 'ee', title: '얼리 익스텐션: 골반이 공 쪽으로 나오며 몸이 일어서요', why: `다운스윙에서 골반이 공 쪽으로 ${pct(m.e)}% 밀려 나오면 팔이 지나갈 공간이 없어져, 몸을 세워 공간을 만들게 돼요. 그래서 상체${has('headUp') ? '와 머리' : ''}가 함께 들렸어요. 원인은 골반이니 골반부터 잡아요.`, dr: 'wall' };
+  else if (has('knee') && (has('standUp') || has('dive') || has('topTilt') || has('ee')))
+    c = { key: 'knee', title: '뒷무릎이 펴지면서 축이 무너져요', why: `백스윙에서 뒷무릎이 ${fmt(m.loss, 0)}° 펴지면 골반이 돌지 못하고 기울어요. 그 보상으로 다운스윙에서 ${has('ee') ? '골반이 앞으로 나오고 ' : ''}상체 각도가 바뀌어요. 무릎만 버텨도 뒤 문제가 같이 줄어요.`, dr: 'kneeBall' };
+  else if (has('ott') && has('tempoFast'))
+    c = { key: 'tempoFast', title: '전환이 급해서 위에서 덮어 쳐요', why: `템포가 ${fmt(m.r)}:1로 다운스윙 출발이 급해요. 급하게 내려오면 어깨와 팔이 먼저 나가 손이 바깥으로 나와요(오버더톱). 리듬을 고치면 궤도도 같이 좋아져요.`, dr: 'pumpTop' };
+  else if (has('ott') && has('ee'))
+    c = { key: 'ee', title: '몸이 앞으로 나오면서 손이 바깥으로 밀려요', why: `골반이 공 쪽으로 ${pct(m.e)}% 나오면서 손이 내려올 자리가 막혀 바깥으로 밀렸어요(오버더톱). 골반을 뒤에 남기면 손이 안쪽으로 떨어질 공간이 생겨요.`, dr: 'wall' };
+  else if (has('standUp') && has('headUp'))
+    c = { key: 'standUp', title: '임팩트에서 몸이 일어서요', why: `임팩트 때 상체가 ${fmt(-m.dI, 0)}° 일어서고 머리도 들렸어요. 공을 띄우려 하거나 결과를 빨리 보려 할 때 흔해요. 탑핑과 생크의 원인이 돼요.`, dr: 'headStick' };
+  else {
+    const order = ['ott', 'standUp', 'dive', 'ee', 'knee', 'topTilt', 'headUp', 'headDown', 'headToe', 'headHeel', 'tempoFast', 'tempoSlow', 'setupUp', 'setupDown'];
+    const k = order.filter(x => F[x]).sort((a, b) => F[b] - F[a])[0];
+    const one = {
+      ott: ['다운스윙에서 손이 바깥으로 나와요', `다운스윙 때 손이 백스윙 길보다 ${pct(m.o || 0)}% 공 쪽으로 나왔어요. 아웃-인 궤도라 슬라이스나 당겨지는 공이 나기 쉬워요.`, 'elbow'],
+      standUp: ['임팩트에서 상체가 일어서요', `임팩트 때 상체가 ${fmt(-m.dI, 0)}° 일어섰어요. 클럽이 공에서 멀어져 탑핑이나 얇은 샷이 나기 쉬워요.`, 'wall'],
+      dive: ['임팩트에서 공 쪽으로 덤벼요', `임팩트 때 상체가 ${fmt(m.dI, 0)}° 더 숙여졌어요. 뒤땅이나 생크가 나기 쉬워요.`, 'headStick'],
+      ee: ['골반이 공 쪽으로 밀려 나와요', `임팩트 때 골반이 ${pct(m.e)}% 공 쪽으로 나왔어요. 팔이 지나갈 공간이 좁아져 블록이나 훅이 나기 쉬워요.`, 'wall'],
+      knee: ['백스윙에서 뒷무릎이 펴져요', `뒷무릎이 ${fmt(m.loss, 0)}° 펴졌어요. 꼬임이 줄고 축이 흔들리기 쉬워요.`, 'kneeBall'],
+      topTilt: ['백스윙 탑에서 축이 흔들려요', `탑에서 척추각이 ${fmt(Math.abs(m.dT), 0)}° 변했어요. 임팩트 때 원래 자리로 돌아오기 어려워져요.`, 'kneeBall'],
+      headUp: ['머리가 들려요', `머리가 몸통 길이의 ${pct(m.mag)}%만큼 위로 움직였어요. 상체가 같이 일어서기 쉬워요.`, 'headStick'],
+      headDown: ['머리가 내려가요', `머리가 몸통 길이의 ${pct(m.mag)}%만큼 내려갔어요. 무릎이나 상체가 주저앉고 있어요.`, 'headStick'],
+      headToe: ['머리가 공 쪽으로 쏠려요', `머리가 몸통 길이의 ${pct(m.mag)}%만큼 공 쪽으로 움직였어요. 체중이 발끝으로 가고 있어요.`, 'headStick'],
+      headHeel: ['머리가 뒤로 빠져요', `머리가 몸통 길이의 ${pct(m.mag)}%만큼 발뒤꿈치 쪽으로 빠졌어요.`, 'headStick'],
+      tempoFast: ['다운스윙이 급해요', `템포가 ${fmt(m.r)}:1이에요. 백스윙을 서두르거나 탑에서 급하게 치면 리듬이 깨져요.`, 'tempoCount'],
+      tempoSlow: ['다운스윙 가속이 부족해요', `템포가 ${fmt(m.r)}:1로 백스윙에 비해 다운스윙이 느려요. 탑에서 멈추거나 힘을 빼고 내려오는 경우가 많아요.`, 'tempoGo'],
+      setupUp: ['셋업이 조금 서 있어요', `어드레스 숙임 ${fmt(m.a0, 0)}°, ${CL.name} 기준(${m.lo}~${m.hi}°)보다 조금 서 있어요.`, 'setupUp'],
+      setupDown: ['셋업이 조금 숙여졌어요', `어드레스 숙임 ${fmt(m.a0, 0)}°, ${CL.name} 기준(${m.lo}~${m.hi}°)보다 조금 더 숙였어요.`, 'setupDown']
+    };
+    c = k ? { key: k, title: one[k][0], why: one[k][1], dr: one[k][2] } : { key: null, title: '아주 좋아요. 이 스윙을 반복하는 게 목표예요', why: '점검한 항목이 모두 좋은 범위에 있어요. 이제는 같은 스윙을 꾸준히 만드는 연습이 필요해요.', dr: 'keep' };
+    if (k && F[k] === 1 && !Object.values(F).includes(2)) c.why += ' 크게 나쁘진 않고, 다듬으면 더 좋아질 부분이에요.';
+  }
+  const mt = c.key && MET[c.key];
+  c.target = mt ? `${mt.l} ${mt.d ? fmt(mt.v(m)) : Math.round(mt.v(m))}${mt.u} → ${mt.goal(m)}` : '3번 연속 80점 이상';
+  const others = Object.keys(F).filter(k => k !== c.key && F[k] === 2).map(k => FN[k]);
+  if (others.length) c.next = `이게 잡히면 다음은: ${others.slice(0, 2).join(', ')}`;
+  const good = A.checks.filter(x => x.st === 'good' && x.id !== 'addr');
+  if (good.length && c.key) c.praise = `잘한 점: ${good[0].name}. ${good[0].msg}`;
+  if (prev) {
+    const ds = A.score - prev.score;
+    let t = ds > 0 ? `지난 스윙보다 <b>+${ds}점</b>` : ds < 0 ? `지난 스윙보다 ${ds}점` : '지난 스윙과 같은 점수';
+    if (mt && prev.m && prev.main === c.key) {
+      const a = mt.v(prev.m), b = mt.v(m), better = mt.low ? b < a : b > a;
+      t += ` · ${mt.l} ${mt.d ? fmt(a) : Math.round(a)}${mt.u} → <b>${mt.d ? fmt(b) : Math.round(b)}${mt.u}</b>${better ? ', 좋아지고 있어요' : ', 아직 같은 느낌이에요'}`;
+    } else if (prev.main && prev.main !== c.key && c.key) t += ` · 지난번 문제(${FN[prev.main]})는 이번엔 핵심이 아니에요`;
+    c.prog = t;
+  }
+  c.F = F;
+  return c;
+}
+function renderCoach() {
+  const box = $('coachBox');
+  if (!A || A.fail || !A.coach) { box.hidden = true; return; }
+  const c = A.coach, d = DR[c.dr];
+  box.hidden = false;
+  box.innerHTML = `<h3>${esc(c.title)}</h3><p>${esc(c.why)}</p>
+  <div class="drill"><b>지금 할 연습 · ${esc(d.name)}</b><ol>${d.steps.map(x => `<li>${esc(x)}</li>`).join('')}</ol><p class="feel">느낌: “${esc(d.feel)}” · ${esc(d.reps)}</p></div>
+  <p class="tgt">다음 스윙 목표: <b>${esc(c.target)}</b></p>${c.prog ? `<p class="prog">${c.prog}</p>` : ''}${c.next ? `<p>${esc(c.next)}</p>` : ''}${c.praise ? `<p class="praise">${esc(c.praise)}</p>` : ''}`;
+}
+
+/* ---------- practice log ---------- */
+const LOGK = 'golf-log';
+const readLog = () => { try { const v = JSON.parse(localStorage.getItem(LOGK) || '[]'); return Array.isArray(v) ? v : []; } catch (e) { return []; } };
+const writeLog = l => { try { localStorage.setItem(LOGK, JSON.stringify(l.slice(-300))); } catch (e) {} };
+const dayKey = ts => { const d = new Date(ts); return d.getFullYear() + '-' + (d.getMonth() + 1) + '-' + d.getDate(); };
+function prevEntry(id) {
+  const today = dayKey(Date.now());
+  return readLog().filter(x => x.id !== id && dayKey(x.ts) === today && x.club === A.club && (id == null || x.id < id)).pop() || null;
+}
+function logSwing(id) {
+  if (!A || A.fail || id == null) return;
+  const l = readLog(), e = { id, ts: Date.now(), club: A.club, score: A.score, r: +(A.back / A.down).toFixed(2), m: A.m, main: A.coach.key, F: Object.keys(A.coach.F) };
+  const i = l.findIndex(x => x.id === id);
+  if (i >= 0) { e.ts = l[i].ts; l[i] = e; } else l.push(e);
+  writeLog(l);
+}
+const coachDrill = k => ({ setupUp: 'setupUp', setupDown: 'setupDown', tempoFast: 'tempoCount', tempoSlow: 'tempoGo', standUp: 'wall', dive: 'headStick', topTilt: 'kneeBall', ee: 'wall', headUp: 'headStick', headDown: 'headStick', headToe: 'headStick', headHeel: 'headStick', knee: 'kneeBall', ott: 'elbow' })[k] || 'keep';
+function renderToday() {
+  const today = dayKey(Date.now()), L = readLog().filter(x => dayKey(x.ts) === today && CLUBS[x.club] && typeof x.score === 'number');
+  if (L.length < 2) { show('today', false); return; }
+  show('today', true);
+  const n = L.length, avg = Math.round(L.reduce((a, x) => a + x.score, 0) / n);
+  const half = Math.floor(n / 2), a1 = L.slice(0, half).reduce((a, x) => a + x.score, 0) / half, a2 = L.slice(half).reduce((a, x) => a + x.score, 0) / (n - half);
+  const trend = a2 - a1 >= 4 ? `뒤로 갈수록 평균 ${Math.round(a2 - a1)}점 올랐어요. 좋은 흐름이에요.` : a1 - a2 >= 4 ? `뒤로 갈수록 평균 ${Math.round(a1 - a2)}점 내려갔어요. 지쳤다면 쉬었다가 하프 스윙부터 다시 해 보세요.` : '점수가 고르게 유지되고 있어요.';
+  const byClub = Object.keys(CLUBS).map(k => { const c = L.filter(x => x.club === k); return c.length ? `<span>${CLUBS[k].name} ${c.length}번 · 평균 ${Math.round(c.reduce((a, x) => a + x.score, 0) / c.length)}점</span>` : ''; }).join('');
+  const cnt = {};
+  L.forEach(x => (x.F || []).forEach(f => { if (FN[f]) cnt[f] = (cnt[f] || 0) + 1; }));
+  const top = Object.entries(cnt).sort((a, b) => b[1] - a[1]).slice(0, 5);
+  const mains = {};
+  L.forEach(x => { if (FN[x.main]) mains[x.main] = (mains[x.main] || 0) + 1; });
+  const plan = Object.entries(mains).sort((a, b) => b[1] - a[1]).slice(0, 2).map(([k]) => { const dk = coachDrill(k); return `<li><b>${esc(FN[k])}</b> → ${esc(DR[dk].name)} (${esc(DR[dk].reps)})</li>`; });
+  const last = L.slice(-24);
+  $('todayBody').innerHTML = `<div><p class="num big">${avg}<span style="font-size:20px"> 점 평균</span></p><p>오늘 ${n}번 스윙. ${esc(trend)}</p>
+   <div class="spark" aria-label="오늘 스윙 점수 흐름">${last.map(x => `<i class="${x.score >= 80 ? 'hi' : x.score < 55 ? 'lo' : ''}" style="height:${Math.max(6, Math.min(100, x.score))}%" title="${x.score}점"></i>`).join('')}</div>
+   <div class="tchips">${byClub}</div></div>
+   <div><h3>자주 나온 문제</h3>${top.length ? top.map(([k, v]) => `<div class="fr"><span>${esc(FN[k])}</span><span class="bb"><i style="width:${v / n * 100}%"></i></span><span>${v}/${n}</span></div>`).join('') : '<p>반복되는 문제가 없어요. 아주 좋아요!</p>'}
+   <h3 style="margin-top:16px">다음 연습 순서</h3>${plan.length ? `<ol class="plan">${plan.join('')}</ol>` : '<p>지금 스윙을 반복해서 굳히세요.</p>'}</div>`;
+}
+$('todayClear').addEventListener('click', () => { const t = dayKey(Date.now()); writeLog(readLog().filter(x => dayKey(x.ts) !== t)); renderToday(); });
+
+/* ---------- voice ---------- */
+const voiceOK = 'speechSynthesis' in window;
+try { if (localStorage.getItem('golf-voice') === '0') $('voice').checked = false; } catch (e) {}
+$('voice').addEventListener('change', () => { try { localStorage.setItem('golf-voice', $('voice').checked ? '1' : '0'); } catch (e) {} if (!$('voice').checked && voiceOK) speechSynthesis.cancel(); });
+function say(text) {
+  if (!voiceOK || !$('voice').checked) return;
+  try {
+    speechSynthesis.cancel();
+    const u = new SpeechSynthesisUtterance(text);
+    u.lang = 'ko-KR'; u.rate = 1.05;
+    const v = speechSynthesis.getVoices().find(x => /^ko/i.test(x.lang));
+    if (v) u.voice = v;
+    speechSynthesis.speak(u);
+  } catch (e) {}
 }
 
 /* ---------- render panel ---------- */
@@ -609,14 +816,15 @@ function render() {
   $('err').hidden = true;
   if (!A || A.fail) {
     $('score').textContent = '–'; $('verdict').textContent = '분석하지 못했어요'; $('sub').textContent = '';
-    $('tempo').innerHTML = ''; $('checks').innerHTML = '';
+    $('tempo').innerHTML = ''; $('checks').innerHTML = ''; $('coachBox').hidden = true;
     $('err').hidden = false; $('err').textContent = A ? A.fail : '알 수 없는 오류';
     return;
   }
   $('score').textContent = A.score;
   $('score').style.color = A.score >= 80 ? 'var(--good)' : A.score >= 55 ? 'var(--ok)' : 'var(--bad)';
   const bads = A.checks.filter(c => c.st === 'bad').map(c => c.name);
-  $('verdict').textContent = A.score >= 80 ? '안정적인 스윙이에요' : bads.length ? `${bads[0]}부터 고쳐 봐요` : '조금만 다듬으면 돼요';
+  $('verdict').textContent = A.score >= 80 ? '안정적인 스윙이에요' : bads.length ? '핵심 한 가지만 고쳐 봐요' : '조금만 다듬으면 돼요';
+  renderCoach();
   $('sub').textContent = `${CLUBS[A.club].name} · ${A.dir > 0 ? '오른손' : '왼손'}잡이 기준 · 점검 ${A.checks.filter(c => c.st !== 'na').length}개 항목`;
   const b = A.back / A.slow, d = A.down / A.slow, tot = b + d;
   $('tempo').innerHTML = `<div class="row"><div class="b" style="width:${b / tot * 100}%">백스윙 ${fmt(b, 2)}초</div><div class="d" style="width:${d / tot * 100}%">${fmt(d, 2)}초</div></div><small>다운스윙 ${fmt(d, 2)}초 · 비율 ${fmt(A.back / A.down)} : 1 (목표 약 3 : 1)${A.slow > 1 ? ' · 슬로모션 보정' : ''}</small>`;
@@ -633,8 +841,9 @@ onClub = () => {
   analyse(); render(); drawOverlay(); makeKeys();
   const x = sessions[curSess];
   if (x) { x.club = club; x.score = A && !A.fail ? A.score : null; x.ratio = A && !A.fail ? A.back / A.down : null; renderHist(); }
+  logSwing(curId); renderToday();
 };
-$('hand').addEventListener('change', () => { if (S && S.p) { analyse(); render(); drawOverlay(); makeKeys(); } });
+$('hand').addEventListener('change', () => { if (S && S.p) { analyse(); render(); drawOverlay(); makeKeys(); logSwing(curId); renderToday(); } });
 $('slow').addEventListener('change', () => { if (A && !A.fail) { evalChecks(); render(); } });
 
 /* ---------- overlay ---------- */
@@ -809,6 +1018,7 @@ function liveFail(e) {
 }
 async function startLive() {
   $('liveMsg').textContent = '';
+  say('자동 분석을 시작해요. 어드레스 하면 녹화돼요.');
   try { actx = actx || new (window.AudioContext || window.webkitAudioContext)(); actx.resume(); } catch (e) {}
   if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || !window.MediaRecorder) return liveFail(null);
   let stream;
@@ -881,7 +1091,11 @@ async function finishSwing(now) {
   if (!LV || LV !== L0) return;
   await ensureMode('VIDEO');
   LV.state = 'idle'; LV.addrSince = null; LV.buf = [];
-  if (ok) { beep(2, 990); setLive(`${CLUBS[A.club].name} ${A.score}점 · 템포 ${fmt(A.back / A.down)}:1 · 다시 어드레스 하면 다음 스윙을 녹화해요`, `${A.score}점 · 다음 스윙 대기`); }
+  if (ok) {
+    beep(2, 990);
+    setLive(`${CLUBS[A.club].name} ${A.score}점 · ${A.coach.title}`, `${A.score}점 · 다음 스윙 대기`);
+    setTimeout(() => say(`${A.score}점. ${A.coach.title}. ${DR[A.coach.dr].feel}.`), 500);
+  }
   else setLive('스윙을 잘 잡지 못했어요. 몸 전체가 보이게 하고 다시 쳐 보세요', '다시 어드레스');
 }
 function liveFrame() {
@@ -958,6 +1172,7 @@ $('askBtn').addEventListener('click', async () => {
   btn.disabled = true; out.textContent = '장면을 살펴보는 중…';
   const data = {
     club: CLUBS[A.club].name,
+    auto_coach: A.coach ? A.coach.title : '',
     handed: A.dir > 0 ? '오른손잡이' : '왼손잡이',
     tempo: { backswing_s: +(A.back / A.slow).toFixed(2), downswing_s: +(A.down / A.slow).toFixed(2), ratio: +(A.back / A.down).toFixed(2) },
     checks: A.checks.map(c => ({ name: c.name, status: ST[c.st], value: c.v, note: c.msg }))
