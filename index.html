@@ -126,6 +126,14 @@ body.hasres .pip .ps{font-size:12px;left:4px;right:4px;bottom:4px;padding:2px 4p
 @media(max-width:900px){.appgrid{grid-template-columns:minmax(0,1fr)}}
 .stage{position:relative;margin:0 auto;background:#000;border-radius:16px;overflow:hidden;max-height:72vh;max-width:100%}
 .stage video,.stage canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+.tools{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:8px}
+.tools>span{font-size:14px;color:#cfe6d8;margin-right:2px}
+.tools button{min-height:40px;padding:4px 12px;font-size:14px;background:rgba(255,255,255,.1);color:#fff;border-color:rgba(255,255,255,.25)}
+.tools button.on{background:var(--flag);border-color:var(--flag);color:#fff}
+#toolHint{font-size:14px;color:#ffe14d;min-height:1.2em;margin:6px 0 0}
+.stage.drawing canvas{touch-action:none;cursor:crosshair}
+.legend{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:13px;color:#cfe6d8;margin-top:6px}
+.legend i{display:inline-block;width:18px;height:3px;vertical-align:middle;margin-right:5px;border-radius:2px}
 .hud{position:absolute;left:10px;top:10px;display:flex;flex-wrap:wrap;gap:6px;pointer-events:none}
 .hud span{background:rgba(0,0,0,.62);color:#fff;padding:4px 10px;border-radius:99px;font-size:14px}
 .tl{position:relative;margin-top:14px;padding-top:50px}
@@ -298,7 +306,15 @@ footer{font-size:13px;color:var(--mut)}
     <label class="chk"><input type="checkbox" id="oSk" checked>골격</label>
     <label class="chk"><input type="checkbox" id="oRef" checked>어드레스 기준선</label>
     <label class="chk"><input type="checkbox" id="oPath" checked>손 궤적</label>
+    <label class="chk"><input type="checkbox" id="oPl" checked>스윙 플레인 선</label>
+    <label class="chk"><input type="checkbox" id="oAng" checked>각도 숫자</label>
    </div>
+   <div class="legend" id="legend"><span><i style="background:#fff"></i>척추선</span><span><i style="background:#78dcff"></i>엉덩이 선</span><span><i style="background:#ffe14d"></i>머리 원</span><span><i style="background:#4da3ff"></i>샤프트 플레인</span><span><i style="background:#ff7a59"></i>어깨 플레인</span></div>
+   <div class="tools" id="tools"><span>직접 그리기</span>
+    <button data-tool="line">직선</button><button data-tool="angle">각도</button><button data-tool="circle">원</button><button data-tool="ball">공 위치</button>
+    <button data-act="undo">되돌리기</button><button data-act="clear">지우기</button>
+   </div>
+   <p id="toolHint" aria-live="polite"></p>
   </div>
   <aside class="panel">
    <div class="hist" id="hist" aria-label="이번 세션 스윙"></div>
@@ -571,11 +587,15 @@ async function analyseVideo(hint) {
 }
 
 /* ---------- series + analysis ---------- */
-const KEYS = ['nx', 'ny', 'sx', 'sy', 'hx', 'hy', 'wx', 'wy', 'kl', 'kr'];
+const KEYS = ['nx', 'ny', 'sx', 'sy', 'hx', 'hy', 'wx', 'wy', 'kl', 'kr', 'fy', 'el', 'er', 'vl', 'vr'];
 function derive(lm, w = W, h = H) {
   const P = i => ({ x: lm[i].x * w, y: lm[i].y * h });
   const s = mid(P(11), P(12)), hp = mid(P(23), P(24)), wr = mid(P(15), P(16));
-  return { nx: P(0).x, ny: P(0).y, sx: s.x, sy: s.y, hx: hp.x, hy: hp.y, wx: wr.x, wy: wr.y, kl: ang3(P(23), P(25), P(27)), kr: ang3(P(24), P(26), P(28)) };
+  const ft = [27, 28, 29, 30, 31, 32].filter(i => vis(lm, i) > 0.3).map(i => P(i).y);
+  const fy = ft.length ? Math.max(...ft) : Math.max(P(27).y, P(28).y);
+  const vv = i => Math.min(vis(lm, i), vis(lm, i + 2)); // elbow and wrist both seen
+  return { nx: P(0).x, ny: P(0).y, sx: s.x, sy: s.y, hx: hp.x, hy: hp.y, wx: wr.x, wy: wr.y, kl: ang3(P(23), P(25), P(27)), kr: ang3(P(24), P(26), P(28)),
+    fy, el: ang3(P(11), P(13), P(15)), er: ang3(P(12), P(14), P(16)), vl: vv(13), vr: vv(14) };
 }
 function build() {
   const fr = frames.filter((f, i, a) => i === 0 || f.t - a[i - 1].t > 1e-4);
@@ -592,8 +612,15 @@ function build() {
     else if (q >= raw.length) raw[i] = { ...raw[last] };
     else { const u = (fr[i].t - fr[p].t) / (fr[q].t - fr[p].t); raw[i] = {}; for (const k of KEYS) raw[i][k] = raw[p][k] + (raw[q][k] - raw[p][k]) * u; }
   }
-  // smooth (±30ms)
+  // remove single-frame jumps (median of 5 within ±45ms), then smooth (±30ms)
   const t = fr.map(f => f.t);
+  const med = raw.map((_, i) => {
+    const o = {};
+    const js = []; for (let j = Math.max(0, i - 2); j <= Math.min(raw.length - 1, i + 2); j++) if (Math.abs(t[j] - t[i]) <= 0.046) js.push(j);
+    for (const k of KEYS) { const v = js.map(j => raw[j][k]).sort((a, b) => a - b); o[k] = v[v.length >> 1]; }
+    return o;
+  });
+  raw.splice(0, raw.length, ...med);
   const sm = raw.map((_, i) => {
     const o = {}; let n = 0;
     for (const k of KEYS) o[k] = 0;
@@ -621,12 +648,33 @@ function analyse() {
   for (let k = top; k >= low; k--) { if (Math.hypot(p[k].wx - p[low].wx, p[k].wy - p[low].wy) < 0.035 * L) { start = k; break; } }
   let fin = argIn(t[imp], t[imp] + 2.5, i => p[i].wy, 'min');
   if (fin < 0) fin = n - 1;
-  const back = t[top] - t[start], down = t[imp] - t[top];
+  // sub-frame timing: parabola through the extreme sample and its neighbours; start interpolated on the threshold
+  const vert = (i, sgn) => {
+    if (i <= 0 || i >= n - 1) return t[i];
+    const a = p[i - 1].wy * sgn, b = p[i].wy * sgn, c = p[i + 1].wy * sgn, d = a - 2 * b + c;
+    if (d <= 0) return t[i];
+    const u = Math.max(-0.5, Math.min(0.5, 0.5 * (a - c) / d));
+    return u < 0 ? t[i] + u * (t[i] - t[i - 1]) : t[i] + u * (t[i + 1] - t[i]);
+  };
+  const tTop = vert(top, -1) , tImp = vert(imp, 1);
+  let tStart = t[start];
+  if (start < top) {
+    const dd = k => Math.hypot(p[k].wx - p[low].wx, p[k].wy - p[low].wy), d0 = dd(start), d1 = dd(start + 1), th = 0.035 * L;
+    if (d1 > d0 && d1 >= th) tStart = t[start] + (t[start + 1] - t[start]) * Math.max(0, Math.min(1, (th - d0) / (d1 - d0)));
+  }
+  const back = tTop - tStart, down = tImp - tTop;
   if (back < 0.25 || down < 0.08 || p[top].wy > p[start].sy + (CLUBS[club].top + 0.1) * L) { A = { fail: '탑과 임팩트를 구분하지 못했어요. 내 오른쪽에서 타깃 방향으로, 몸 전체가 보이게 다시 찍어 주세요.' }; return; }
   const hand = $('hand').value;
   const dir = hand === 'R' ? 1 : hand === 'L' ? -1 : (p[start].wx - p[start].hx >= 0 ? 1 : -1);
   A = { start, top, imp, fin, L, dir, back, down, club, checks: [] };
   evalChecks();
+}
+const BALL = {}, DRAW = {};
+const LIE = { D: 44, W: 50, I: 57, G: 61 }; // how steep the shaft looks from down the line, degrees above the ground
+function estBall(s) {
+  const q = S.p[s], dir = A.dir, lie = LIE[A.club || club] * Math.PI / 180;
+  const y = q.fy;
+  return { x: q.wx + dir * Math.max(0.1 * A.L, (y - q.wy) / Math.tan(lie)), y, auto: true };
 }
 function evalChecks() {
   const { start: s, top: tp, imp: im, L, dir } = A, p = S.p;
@@ -651,7 +699,7 @@ function evalChecks() {
     msg: dI < -5 ? `임팩트 때 상체가 ${fmt(-dI, 0)}° 일어섰어요. 일어서면 클럽 길이가 달라져 탑핑·생크가 나기 쉬워요.` : dI > 5 ? `임팩트 때 상체가 ${fmt(dI, 0)}° 더 숙여졌어요. 공 쪽으로 덤비면 뒤땅이 나기 쉬워요.` : Math.abs(dT) > 8 ? `백스윙 탑에서 척추각이 ${fmt(Math.abs(dT), 0)}° 변했어요. 임팩트는 괜찮지만 탑 자세를 점검해 보세요.` : '어드레스 때 숙인 각도를 임팩트까지 잘 지켰어요.',
     tip: dI < -5 ? '엉덩이를 벽에 대고 서서, 임팩트까지 엉덩이가 벽에서 떨어지지 않게 빈 스윙을 해 보세요.' : dI > 5 ? '가슴이 공을 덮지 않게, 다운스윙에서 왼쪽 골반을 뒤로 빼며 돌아 보세요.' : '' });
   // early extension (hip toward ball)
-  const e = (p[im].hx - p[s].hx) * dir / L;
+  const e = Math.max((p[im].hx - p[s].hx) * dir, 0.7 * (p[tp].hx - p[s].hx) * dir) / L;
   C.push({ id: 'hip', name: '엉덩이 라인 (얼리 익스텐션)', st: st(e, 0.06, 0.12), v: `공 쪽 이동 ${fmt(Math.max(0, e) * 100, 0)}% (몸통 길이 대비)`,
     msg: e > 0.06 ? '임팩트 때 골반이 공 쪽으로 밀려 나왔어요. 손이 지나갈 길이 좁아져 블록·훅·생크가 생기기 쉬워요.' : '임팩트 때 골반이 어드레스 라인을 잘 지켰어요.',
     tip: e > 0.06 ? '의자 등받이를 엉덩이 뒤에 두고, 다운스윙에서 엉덩이가 등받이에 닿은 채로 돌아 보세요.' : '' });
@@ -685,9 +733,39 @@ function evalChecks() {
       msg: o > 0.05 ? '다운스윙 때 손이 백스윙 길보다 공 쪽으로 나와요(오버더톱). 아웃-인 궤도로 슬라이스·풀이 나기 쉬워요.' : '다운스윙 때 손이 백스윙 길과 같거나 안쪽으로 떨어져요. 좋은 궤도예요.',
       tip: o > 0.05 ? '다운스윙 시작에서 오른 팔꿈치를 오른쪽 옆구리로 떨어뜨린다는 느낌으로, 공 바깥쪽에 헤드커버를 두고 치지 않게 연습해 보세요.' : '' });
   } else C.push({ id: 'path', name: '스윙 궤도', st: 'na', v: '측정 불가', msg: '손 궤적이 충분히 잡히지 않았어요. 손이 몸에 가려지지 않는 각도에서 찍어 보세요.', tip: '' });
+  // swing plane lines from the ball: shaft plane (ball → hands at address) and shoulder plane (ball → shoulders at address)
+  const B = A.ball = BALL[curId] || estBall(s);
+  const el = q => Math.atan2(B.y - q.y, dir * (B.x - q.x)) * 180 / Math.PI; // angle above the ground, seen from the ball
+  const thS = el({ x: p[s].wx, y: p[s].wy }), thH = el({ x: p[s].sx, y: p[s].sy });
+  A.thS = thS; A.thH = thH;
+  const tt = el({ x: p[tp].wx, y: p[tp].wy });
+  const tpS = tt - thH, tpF = thS - tt;
+  const ballTxt = BALL[curId] ? '' : ' (공 위치는 추정값이에요. 다르면 [공 위치]로 찍어 주세요)';
+  C.push({ id: 'top', name: '탑 손 위치 (플레인 선)', st: st(Math.max(tpS - 3, tpF), 3, 8),
+    v: tpS > 3 ? `어깨 선보다 ${fmt(tpS, 0)}° 위` : tpF > 0 ? `샤프트 선보다 ${fmt(tpF, 0)}° 아래` : '두 선 사이',
+    msg: (tpS > 6 ? '탑에서 손이 어깨 플레인 선(주황)보다 높아요. 팔만 들어 올려 스윙이 가팔라지기 쉬워요.' : tpF > 3 ? '탑에서 손이 샤프트 플레인 선(파랑)보다 낮아요. 너무 눕게(플랫) 올라가 다운스윙에서 막히기 쉬워요.' : '탑에서 손이 두 플레인 선 사이에 잘 들어왔어요.') + ballTxt,
+    tip: tpS > 6 ? '팔을 드는 대신 어깨를 더 돌려 손이 오른 어깨 위에 오게 해 보세요.' : tpF > 3 ? '백스윙 중반부터 손을 오른 어깨 쪽으로 조금 더 들어 올려 보세요.' : '' });
+  let ds = -1; for (let i = tp; i <= im; i++) if (p[i].wy >= p[s].hy) { ds = i; break; } // hands back at hip height on the way down
+  let dsS = null, dsF = null;
+  if (ds > 0) {
+    const th = el({ x: p[ds].wx, y: p[ds].wy }); dsS = th - thH; dsF = thS - th;
+    C.push({ id: 'plane', name: '다운스윙 플레인 (선 기준)', st: dsS > 1.5 ? st(dsS, 1.5, 6) : st(dsF - 6, 0, 6),
+      v: dsS > 1.5 ? `손이 어깨 선보다 ${fmt(dsS, 0)}° 위` : dsF > 6 ? `손이 샤프트 선보다 ${fmt(dsF, 0)}° 아래` : '두 선 사이로 내려옴',
+      msg: dsS > 1.5 ? '다운스윙에서 손이 골반 높이까지 왔을 때 어깨 플레인 선(주황) 위에 있어요. 위에서 덮어 치는(오버더톱) 궤도예요.' : dsF > 6 ? '다운스윙에서 손이 샤프트 플레인 선(파랑)보다 많이 아래로 떨어져요. 너무 안쪽에서 들어와 푸시나 훅이 나기 쉬워요.' : '다운스윙에서 손이 두 선 사이로 잘 내려왔어요. 좋은 궤도예요.',
+      tip: dsS > 1.5 ? '다운스윙 첫 동작에서 오른 팔꿈치를 옆구리로 떨어뜨려, 손이 주황 선 아래로 내려오게 해 보세요.' : dsF > 6 ? '손을 가슴 앞에 둔 채 가슴 회전으로 내려와 보세요. 팔꿈치가 몸 뒤로 빠지지 않게요.' : '' });
+  }
+  // the hand-path check compares down vs back; when the plane lines say the downswing is fine, a loop outward is only a note
+  const pc = C.find(c => c.id === 'path'), pl = C.find(c => c.id === 'plane');
+  if (pc && pl && pl.st === 'good' && pc.st === 'bad') { pc.st = 'ok'; pc.msg = '다운스윙 손이 백스윙 때보다 조금 바깥으로 지나가지만, 플레인 선 안으로는 잘 들어와요. 큰 문제는 아니에요.'; pc.tip = ''; }
+  // lead arm at the top
+  const ea = dir > 0 ? p[tp].el : p[tp].er, ev = dir > 0 ? p[tp].vl : p[tp].vr;
+  if (ev > 0.5) C.push({ id: 'arm', name: '탑에서 왼팔 펴짐', st: ea >= 150 ? 'good' : ea >= 135 ? 'ok' : 'bad', v: `팔꿈치 ${fmt(ea, 0)}°`,
+    msg: ea >= 150 ? '탑에서 왼팔이 잘 펴져 있어요. 스윙 반지름이 일정해요.' : `탑에서 왼팔이 ${fmt(180 - ea, 0)}° 굽었어요. 반지름이 줄어 거리가 짧아지고 타점이 흔들리기 쉬워요. (화면 각도에 따라 조금 덜 굽어 보이거나 더 굽어 보일 수 있어요)`,
+    tip: ea >= 150 ? '' : '백스윙 크기를 조금 줄이더라도 왼팔 길이를 지켜 보세요.' });
+  else C.push({ id: 'arm', name: '탑에서 왼팔 펴짐', st: 'na', v: '측정 불가', msg: '탑에서 왼팔이 몸에 가려 잘 보이지 않았어요.', tip: '' });
   A.checks = C;
   A.slow = slow;
-  A.m = { r, a0, lo, hi, dI, dT, e, mag, hT, hI, loss, o: offs.length >= 3 ? offs.reduce((a, b) => a + b, 0) / offs.length : null, sp0: CL.sp[0], h0: CL.head[0] };
+  A.m = { r, a0, lo, hi, dI, dT, e, mag, hT, hI, loss, o: offs.length >= 3 ? offs.reduce((a, b) => a + b, 0) / offs.length : null, sp0: CL.sp[0], h0: CL.head[0], tpS, tpF, dsS, dsF, ea: ev > 0.5 ? ea : null };
   const sc = C.filter(c => c.st !== 'na');
   A.score = Math.round(sc.reduce((a, c) => a + (c.st === 'good' ? 100 : c.st === 'ok' ? 65 : 25), 0) / (sc.length || 1));
   A.id = curId;
@@ -706,9 +784,12 @@ const DR = {
   tempoGo: { name: '연속 스윙 드릴', steps: ['멈추지 않고 백스윙과 다운스윙을 이어서 빈 스윙을 5번 연속 해요.', '탑에서 멈추는 느낌 없이 하체가 먼저 방향을 바꿔요.', '공 앞에서도 같은 리듬으로 쳐요.'], feel: '탑은 멈추는 곳이 아니라 방향이 바뀌는 곳', reps: '5회 연속 × 4세트' },
   setupUp: { name: '셋업 각도 만들기', steps: ['클럽을 등에 대고 머리·등·꼬리뼈 세 곳이 닿게 서요.', '그 상태로 골반에서 접어 몸을 숙여요(허리를 굽히지 않기).', '팔을 툭 떨어뜨린 자리에서 그립을 잡아요.'], feel: '허리가 아니라 골반에서 접는다', reps: '샷 전마다 1회' },
   setupDown: { name: '셋업 높이 찾기', steps: ['무릎은 살짝만 굽히고 가슴을 조금 세워요.', '공과의 거리를 지금보다 한 뼘 정도 늘려요.', '체중이 발 중앙(신발 끈 위)에 오는지 확인해요.'], feel: '가슴은 세우고 체중은 발 중앙', reps: '샷 전마다 1회' },
+  planeTop: { name: '탑 위치 맞추기', steps: ['백스윙 탑에서 1초 멈추고 이 앱으로 찍어요.', '손이 주황 선(어깨 플레인)과 파랑 선(샤프트 플레인) 사이에 있는지 봐요.', '주황 선 위라면 팔은 덜 들고 어깨를 더 돌리고, 파랑 선 아래라면 손을 오른 어깨 쪽으로 더 들어요.'], feel: '손은 오른 어깨 위로', reps: '멈춤 백스윙 10회' },
+  under: { name: '손 앞에 두고 내리기', steps: ['다운스윙 시작에서 손이 가슴 앞에 머문다고 느껴요.', '오른 팔꿈치가 몸 뒤로 빠지지 않게 옆구리 앞쪽으로 내려요.', '가슴 회전을 멈추지 말고 피니시까지 돌아요.'], feel: '손은 가슴 앞, 가슴은 계속 돈다', reps: '하프 스윙 15회' },
+  leadArm: { name: '왼팔 펴기 드릴', steps: ['왼손만으로 클럽을 잡고 하프 백스윙을 해요.', '왼팔이 펴진 채로 어깨가 돌 수 있는 만큼만 올라가요.', '양손으로 잡고 같은 높이까지만 백스윙해 쳐요.'], feel: '백스윙 크기보다 왼팔 길이가 먼저', reps: '한 손 10회 + 양손 10회' },
   keep: { name: '좋은 스윙 굳히기', steps: ['같은 프리샷 루틴(타깃 보기 → 숨 한 번 → 어드레스)을 매번 반복해요.', '지금 스윙을 3번 연속 비슷한 점수로 만들어 보세요.'], feel: '지금 느낌 그대로', reps: '3번 연속 80점 이상' }
 };
-const FN = { setupUp: '셋업(너무 섬)', setupDown: '셋업(너무 숙임)', tempoFast: '템포 급함', tempoSlow: '템포 느림', standUp: '임팩트 때 일어섬', dive: '공 쪽으로 덤빔', topTilt: '탑에서 축 흔들림', ee: '얼리 익스텐션', headUp: '머리 들림', headDown: '머리 내려감', headToe: '머리 앞쏠림', headHeel: '머리 뒤로 빠짐', knee: '뒷무릎 펴짐', ott: '오버더톱' };
+const FN = { setupUp: '셋업(너무 섬)', setupDown: '셋업(너무 숙임)', tempoFast: '템포 급함', tempoSlow: '템포 느림', standUp: '임팩트 때 일어섬', dive: '공 쪽으로 덤빔', topTilt: '탑에서 축 흔들림', ee: '얼리 익스텐션', headUp: '머리 들림', headDown: '머리 내려감', headToe: '머리 앞쏠림', headHeel: '머리 뒤로 빠짐', knee: '뒷무릎 펴짐', ott: '오버더톱', under: '너무 안쪽 궤도', topSteep: '탑 너무 높음', topFlat: '탑 너무 낮음', leadArm: '왼팔 굽음' };
 const pct = x => Math.round(x * 100);
 function faults(A) {
   const m = A.m, C = Object.fromEntries(A.checks.map(c => [c.id, c.st])), sv = id => C[id] === 'bad' ? 2 : C[id] === 'ok' ? 1 : 0, F = {};
@@ -718,7 +799,10 @@ function faults(A) {
   if (sv('hip')) F.ee = sv('hip');
   if (sv('head')) { const q = Math.hypot(m.hI.x, m.hI.y) >= Math.hypot(m.hT.x, m.hT.y) ? m.hI : m.hT; F[Math.abs(q.y) >= Math.abs(q.x) ? (q.y < 0 ? 'headUp' : 'headDown') : (q.x > 0 ? 'headToe' : 'headHeel')] = sv('head'); }
   if (sv('knee')) F.knee = sv('knee');
-  if (sv('path')) F.ott = sv('path');
+  if (sv('path') && !(C.plane === 'good')) F.ott = sv('path');
+  if (sv('plane')) { if ((m.dsS || 0) > 1.5) F.ott = Math.max(F.ott || 0, sv('plane')); else F.under = sv('plane'); }
+  if (sv('top')) F[(m.tpS || 0) - 3 > (m.tpF || 0) ? 'topSteep' : 'topFlat'] = sv('top');
+  if (sv('arm')) F.leadArm = sv('arm');
   return F;
 }
 const MET = {
@@ -735,7 +819,11 @@ const MET = {
   headToe: { l: '머리 이동', v: m => pct(m.mag), u: '%', goal: m => `${pct(m.h0)}% 이하`, low: true },
   headHeel: { l: '머리 이동', v: m => pct(m.mag), u: '%', goal: m => `${pct(m.h0)}% 이하`, low: true },
   knee: { l: '뒷무릎 펴짐', v: m => m.loss, u: '°', goal: () => '6° 이하', low: true },
-  ott: { l: '다운스윙 손 바깥 이동', v: m => pct(m.o || 0), u: '%', goal: () => '5% 이하', low: true }
+  ott: { l: '다운스윙 손 바깥 이동', v: m => pct(m.o || 0), u: '%', goal: () => '5% 이하', low: true },
+  under: { l: '다운스윙 손, 샤프트 선 아래', v: m => m.dsF || 0, u: '°', goal: () => '6° 이하', low: true },
+  topSteep: { l: '탑 손, 어깨 선 위', v: m => m.tpS || 0, u: '°', goal: () => '3° 이하', low: true },
+  topFlat: { l: '탑 손, 샤프트 선 아래', v: m => m.tpF || 0, u: '°', goal: () => '0° 이하', low: true },
+  leadArm: { l: '탑 왼팔꿈치 각도', v: m => m.ea || 0, u: '°', goal: () => '150° 이상', low: false }
 };
 function coachFor(A, prev) {
   const m = A.m, F = faults(A), CL = CLUBS[A.club], has = k => !!F[k];
@@ -753,10 +841,14 @@ function coachFor(A, prev) {
   else if (has('standUp') && has('headUp'))
     c = { key: 'standUp', title: '임팩트에서 몸이 일어서요', why: `임팩트 때 상체가 ${fmt(-m.dI, 0)}° 일어서고 머리도 들렸어요. 공을 띄우려 하거나 결과를 빨리 보려 할 때 흔해요. 탑핑과 생크의 원인이 돼요.`, dr: 'headStick' };
   else {
-    const order = ['ott', 'standUp', 'dive', 'ee', 'knee', 'topTilt', 'headUp', 'headDown', 'headToe', 'headHeel', 'tempoFast', 'tempoSlow', 'setupUp', 'setupDown'];
+    const order = ['ott', 'standUp', 'dive', 'ee', 'knee', 'under', 'topTilt', 'topSteep', 'topFlat', 'leadArm', 'headUp', 'headDown', 'headToe', 'headHeel', 'tempoFast', 'tempoSlow', 'setupUp', 'setupDown'];
     const k = order.filter(x => F[x]).sort((a, b) => F[b] - F[a])[0];
     const one = {
-      ott: ['다운스윙에서 손이 바깥으로 나와요', `다운스윙 때 손이 백스윙 길보다 ${pct(m.o || 0)}% 공 쪽으로 나왔어요. 아웃-인 궤도라 슬라이스나 당겨지는 공이 나기 쉬워요.`, 'elbow'],
+      ott: ['다운스윙에서 손이 바깥으로 나와요', (m.dsS || 0) > 1.5 ? `다운스윙에서 손이 골반 높이에 왔을 때 어깨 플레인 선보다 ${fmt(m.dsS, 0)}° 위에 있어요. 위에서 덮어 치는 아웃-인 궤도라 슬라이스나 당겨지는 공이 나기 쉬워요.` : `다운스윙 때 손이 백스윙 길보다 ${pct(m.o || 0)}% 공 쪽으로 나왔어요. 아웃-인 궤도라 슬라이스나 당겨지는 공이 나기 쉬워요.`, 'elbow'],
+      under: ['다운스윙이 너무 안쪽에서 들어와요', `다운스윙에서 손이 샤프트 플레인 선보다 ${fmt(m.dsF || 0, 0)}° 아래로 떨어졌어요. 클럽이 몸 뒤에 갇혀 푸시나 훅이 나기 쉬워요.`, 'under'],
+      topSteep: ['탑에서 손이 너무 높아요', `탑에서 손이 어깨 플레인 선보다 ${fmt(m.tpS || 0, 0)}° 위에 있어요. 어깨 대신 팔로 들어 올리면 다운스윙이 가팔라져요.`, 'planeTop'],
+      topFlat: ['탑에서 손이 너무 낮아요(플랫)', `탑에서 손이 샤프트 플레인 선보다 ${fmt(m.tpF || 0, 0)}° 아래에 있어요. 너무 눕게 올라가면 다운스윙에서 클럽이 막히기 쉬워요.`, 'planeTop'],
+      leadArm: ['탑에서 왼팔이 굽어요', `탑에서 왼팔꿈치가 ${fmt(m.ea || 0, 0)}°로 굽었어요. 스윙 반지름이 줄어 거리와 타점이 흔들려요.`, 'leadArm'],
       standUp: ['임팩트에서 상체가 일어서요', `임팩트 때 상체가 ${fmt(-m.dI, 0)}° 일어섰어요. 클럽이 공에서 멀어져 탑핑이나 얇은 샷이 나기 쉬워요.`, 'wall'],
       dive: ['임팩트에서 공 쪽으로 덤벼요', `임팩트 때 상체가 ${fmt(m.dI, 0)}° 더 숙여졌어요. 뒤땅이나 생크가 나기 쉬워요.`, 'headStick'],
       ee: ['골반이 공 쪽으로 밀려 나와요', `임팩트 때 골반이 ${pct(m.e)}% 공 쪽으로 나왔어요. 팔이 지나갈 공간이 좁아져 블록이나 훅이 나기 쉬워요.`, 'wall'],
@@ -818,7 +910,7 @@ function logSwing(id) {
   if (i >= 0) { e.ts = l[i].ts; l[i] = e; } else l.push(e);
   writeLog(l);
 }
-const coachDrill = k => ({ setupUp: 'setupUp', setupDown: 'setupDown', tempoFast: 'tempoCount', tempoSlow: 'tempoGo', standUp: 'wall', dive: 'headStick', topTilt: 'kneeBall', ee: 'wall', headUp: 'headStick', headDown: 'headStick', headToe: 'headStick', headHeel: 'headStick', knee: 'kneeBall', ott: 'elbow' })[k] || 'keep';
+const coachDrill = k => ({ setupUp: 'setupUp', setupDown: 'setupDown', tempoFast: 'tempoCount', tempoSlow: 'tempoGo', standUp: 'wall', dive: 'headStick', topTilt: 'kneeBall', ee: 'wall', headUp: 'headStick', headDown: 'headStick', headToe: 'headStick', headHeel: 'headStick', knee: 'kneeBall', ott: 'elbow', under: 'under', topSteep: 'planeTop', topFlat: 'planeTop', leadArm: 'leadArm' })[k] || 'keep';
 function renderToday() {
   const today = dayKey(Date.now()), L = readLog().filter(x => dayKey(x.ts) === today && CLUBS[x.club] && typeof x.score === 'number');
   if (L.length < 2) { show('today', false); return; }
@@ -906,11 +998,59 @@ function phaseAt(t) {
   if (t < S.t[A.imp]) return '다운스윙';
   return '팔로스루';
 }
-function drawOn(ctx, w, h, t, o = { sk: true, ref: true, path: true }) {
+function tag(ctx, txt, x, y, u, col) {
+  ctx.save();
+  ctx.font = `600 ${Math.round(u * 6.5)}px system-ui,sans-serif`;
+  const w = ctx.measureText(txt).width + u * 4, h = u * 9;
+  ctx.fillStyle = "rgba(0,0,0,.66)"; ctx.beginPath(); ctx.roundRect ? ctx.roundRect(x - w / 2, y - h / 2, w, h, h / 2) : ctx.rect(x - w / 2, y - h / 2, w, h); ctx.fill();
+  ctx.fillStyle = col || '#fff'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(txt, x, y + u * 0.3);
+  ctx.restore();
+}
+const angAt = (a, b, c) => ang3(a, b, c);
+const slopeDeg = (a, b) => Math.abs(Math.atan2(-(b.y - a.y), Math.abs(b.x - a.x)) * 180 / Math.PI);
+function drawShapes(ctx, kx, ky, u, list, pend) {
+  const all = pend ? [...list, pend] : list;
+  ctx.save(); ctx.lineCap = 'round';
+  for (const d of all) {
+    const P = d.pts.map(q => ({ x: q.x * kx, y: q.y * ky }));
+    if (!P.length) continue;
+    ctx.strokeStyle = '#ff3df0'; ctx.fillStyle = '#ff3df0'; ctx.lineWidth = u * 1.5; ctx.setLineDash(d === pend ? [u * 3, u * 2] : []);
+    for (const q of P) { ctx.beginPath(); ctx.arc(q.x, q.y, u * 2, 0, Math.PI * 2); ctx.fill(); }
+    if (d.k === 'line' && P.length >= 2) {
+      ctx.beginPath(); ctx.moveTo(P[0].x, P[0].y); ctx.lineTo(P[1].x, P[1].y); ctx.stroke();
+      tag(ctx, `${Math.round(slopeDeg(d.pts[0], d.pts[1]))}°`, (P[0].x + P[1].x) / 2, (P[0].y + P[1].y) / 2 - u * 7, u, '#ffb8f7');
+    }
+    if (d.k === 'angle' && P.length >= 2) {
+      ctx.beginPath(); ctx.moveTo(P[0].x, P[0].y); for (const q of P.slice(1)) ctx.lineTo(q.x, q.y); ctx.stroke();
+      if (P.length >= 3) tag(ctx, `${Math.round(angAt(d.pts[0], d.pts[1], d.pts[2]))}°`, P[1].x, P[1].y - u * 8, u, '#ffb8f7');
+    }
+    if (d.k === 'circle' && P.length >= 2) {
+      ctx.beginPath(); ctx.arc(P[0].x, P[0].y, Math.hypot(P[1].x - P[0].x, P[1].y - P[0].y), 0, Math.PI * 2); ctx.stroke();
+    }
+  }
+  ctx.restore();
+}
+function drawOn(ctx, w, h, t, o = { sk: true, ref: true, path: true, pl: true, ang: true }) {
   if (!S || !S.fr || !S.fr.length) return;
   const kx = w / W, ky = h / H, u = Math.max(2, w / 300);
   const i = near(t), f = S.fr[i];
   const has = A && !A.fail;
+  if (has && o.pl && A.ball) {
+    const B = A.ball, a = S.p[A.start], R = 4 * Math.max(W, H);
+    const end = (x, y) => { const dx = x - B.x, dy = y - B.y, l = Math.hypot(dx, dy) || 1; return { x: B.x + dx / l * R, y: B.y + dy / l * R }; };
+    const e1 = end(a.wx, a.wy), e2 = end(a.sx, a.sy);
+    ctx.save();
+    ctx.fillStyle = 'rgba(120,180,255,.13)';
+    ctx.beginPath(); ctx.moveTo(B.x * kx, B.y * ky); ctx.lineTo(e1.x * kx, e1.y * ky); ctx.lineTo(e2.x * kx, e2.y * ky); ctx.closePath(); ctx.fill();
+    ctx.lineWidth = u * 1.3;
+    ctx.strokeStyle = '#4da3ff'; ctx.beginPath(); ctx.moveTo(B.x * kx, B.y * ky); ctx.lineTo(e1.x * kx, e1.y * ky); ctx.stroke();
+    ctx.strokeStyle = '#ff7a59'; ctx.beginPath(); ctx.moveTo(B.x * kx, B.y * ky); ctx.lineTo(e2.x * kx, e2.y * ky); ctx.stroke();
+    ctx.fillStyle = '#fff'; ctx.strokeStyle = B.auto ? 'rgba(255,255,255,.7)' : '#ffe14d'; ctx.lineWidth = u;
+    ctx.setLineDash(B.auto ? [u * 2, u * 2] : []);
+    ctx.beginPath(); ctx.arc(B.x * kx, B.y * ky, u * 3.2, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    ctx.restore();
+    tag(ctx, B.auto ? '공(추정)' : '공', B.x * kx, B.y * ky + u * 9, u);
+  }
   if (has && o.ref) {
     const a = S.p[A.start], L = A.L;
     ctx.save();
@@ -951,6 +1091,16 @@ function drawOn(ctx, w, h, t, o = { sk: true, ref: true, path: true }) {
     }
     ctx.restore();
   }
+  if (has && o.ang && f && f.lm) {
+    const q = S.p[i], dir = A.dir, L = f.lm;
+    const sa = Math.atan2(dir * (q.sx - q.hx), q.hy - q.sy) * 180 / Math.PI;
+    tag(ctx, `척추 ${Math.round(sa)}°`, (q.hx - dir * 0.28 * A.L) * kx, (q.hy - 0.1 * A.L) * ky, u, '#ffd0c4');
+    const kn = dir > 0 ? 26 : 25, kv = dir > 0 ? q.kr : q.kl;
+    tag(ctx, `무릎 ${Math.round(180 - kv)}°`, (L[kn].x * W - dir * 0.3 * A.L) * kx, L[kn].y * H * ky, u, '#c9ffe0');
+    const eb = dir > 0 ? 13 : 14, ev = dir > 0 ? q.vl : q.vr, ea = dir > 0 ? q.el : q.er;
+    if (ev > 0.5) tag(ctx, `왼팔 ${Math.round(ea)}°`, (L[eb].x * W + dir * 0.25 * A.L) * kx, L[eb].y * H * ky, u, '#c9ffe0');
+  }
+  if (o.draw !== false) drawShapes(ctx, kx, ky, u, DRAW[curId] || [], o.pend || null);
 }
 function layoutStage() {
   const r = W / H;
@@ -969,7 +1119,7 @@ function drawOverlay() {
   const ctx = OV.getContext('2d');
   ctx.clearRect(0, 0, OV.width, OV.height);
   const t = V.currentTime;
-  drawOn(ctx, OV.width, OV.height, t, { sk: $('oSk').checked, ref: $('oRef').checked, path: $('oPath').checked });
+  drawOn(ctx, OV.width, OV.height, t, { sk: $('oSk').checked, ref: $('oRef').checked, path: $('oPath').checked, pl: $('oPl').checked, ang: $('oAng').checked, pend: TOOL.k && TOOL.pts.length ? { k: TOOL.k, pts: TOOL.cur ? [...TOOL.pts, TOOL.cur] : TOOL.pts } : null });
   $('seek').value = Math.round(t / (dur || 1) * 1000);
   const ph = phaseAt(t);
   let hud = `<span>${fmt(t, 2)}초</span>`;
@@ -977,7 +1127,53 @@ function drawOverlay() {
   if (A && !A.fail && S.p) { const q = S.p[near(t)]; const sa = Math.atan2(A.dir * (q.sx - q.hx), q.hy - q.sy) * 180 / Math.PI; hud += `<span>척추각 ${fmt(sa, 0)}° (${sa - A.spine0 >= 0 ? '+' : ''}${fmt(sa - A.spine0, 0)})</span>`; }
   $('hud').innerHTML = hud;
 }
-for (const id of ['oSk', 'oRef', 'oPath']) $(id).addEventListener('change', drawOverlay);
+for (const id of ['oSk', 'oRef', 'oPath', 'oPl', 'oAng']) $(id).addEventListener('change', drawOverlay);
+
+/* ---------- drawing tools ---------- */
+const TOOL = { k: null, pts: [], cur: null };
+const NEED = { line: 2, angle: 3, circle: 2, ball: 1 };
+const HINT = {
+  line: '두 점을 차례로 찍으세요. 선이 땅에서 몇 도 기울었는지 보여줘요.',
+  angle: '세 점을 차례로 찍으세요. 가운데 점의 각도를 보여줘요 (예: 어깨 → 팔꿈치 → 손목).',
+  circle: '가운데를 찍고, 원이 지나갈 곳을 찍으세요. 머리 위치 확인에 좋아요.',
+  ball: '영상에서 공이 있는 곳을 찍으세요. 플레인 선과 판정을 다시 계산해요.'
+};
+function setTool(k) {
+  TOOL.k = TOOL.k === k ? null : k; TOOL.pts = []; TOOL.cur = null;
+  document.querySelectorAll('#tools [data-tool]').forEach(b => b.classList.toggle('on', b.dataset.tool === TOOL.k));
+  stage.classList.toggle('drawing', !!TOOL.k);
+  $('toolHint').textContent = TOOL.k ? HINT[TOOL.k] : '';
+  if (TOOL.k) { autoLoop = false; V.pause(); }
+  drawOverlay();
+}
+const vPt = e => { const r = OV.getBoundingClientRect(); return { x: (e.clientX - r.left) / r.width * W, y: (e.clientY - r.top) / r.height * H }; };
+OV.addEventListener('pointerdown', e => {
+  if (!TOOL.k || !W) return;
+  e.preventDefault();
+  TOOL.pts.push(vPt(e)); TOOL.cur = null;
+  if (TOOL.pts.length < NEED[TOOL.k]) { drawOverlay(); return; }
+  if (TOOL.k === 'ball') {
+    BALL[curId] = TOOL.pts[0];
+    setTool(null);
+    if (A && !A.fail) {
+      evalChecks(); render(); logSwing(curId); renderToday();
+      const x = sessions[curSess]; if (x && x.id === curId) { x.score = A.score; x.main = A.coach.key; x.F = Object.keys(A.coach.F); x.m = A.m; x.dr = A.coach.dr; renderHist(); }
+    }
+    $('toolHint').textContent = '공 위치를 바꿔 다시 계산했어요.';
+    drawOverlay(); return;
+  }
+  (DRAW[curId] = DRAW[curId] || []).push({ k: TOOL.k, pts: TOOL.pts });
+  TOOL.pts = []; drawOverlay();
+});
+OV.addEventListener('pointermove', e => { if (TOOL.k && TOOL.pts.length) { TOOL.cur = vPt(e); drawOverlay(); } });
+$('tools').addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  if (b.dataset.tool) return setTool(b.dataset.tool);
+  const L = DRAW[curId] || [];
+  if (b.dataset.act === 'undo') { if (TOOL.pts.length) TOOL.pts.pop(); else L.pop(); }
+  if (b.dataset.act === 'clear') { DRAW[curId] = []; TOOL.pts = []; }
+  drawOverlay();
+});
 
 /* ---------- playback ---------- */
 let raf = 0;
@@ -1027,7 +1223,7 @@ async function makeKeys() {
     const t = S.t[A[k]];
     await seekTo(t);
     ctx.drawImage(V, 0, 0, cw, ch);
-    drawOn(ctx, cw, ch, t);
+    drawOn(ctx, cw, ch, t, { sk: true, ref: true, path: true, pl: true, ang: true, draw: false });
     const blob = await new Promise(r => c.toBlob(r, 'image/jpeg', 0.85));
     keyBlobs.push(blob);
     const url = URL.createObjectURL(blob);
@@ -1269,7 +1465,11 @@ const WHY = {
   headToe: '스윙 중 머리가 공 쪽으로 쏠려요. 체중이 발끝으로 가고 있어요.',
   headHeel: '스윙 중 머리가 뒤로 빠져요.',
   knee: '백스윙에서 뒷무릎이 펴져요. 골반이 돌지 못하고 기울어 축이 무너지기 쉬워요.',
-  ott: '다운스윙에서 손이 바깥으로 나와요(오버더톱). 슬라이스나 당겨지는 공이 나기 쉬워요.'
+  ott: '다운스윙에서 손이 바깥으로 나와요(오버더톱). 슬라이스나 당겨지는 공이 나기 쉬워요.',
+  under: '다운스윙이 너무 안쪽에서 들어와요. 푸시나 훅이 나기 쉬워요.',
+  topSteep: '탑에서 손이 어깨 플레인 선보다 높아요. 팔로 들어 올리는 백스윙이에요.',
+  topFlat: '탑에서 손이 샤프트 플레인 선보다 낮아요. 너무 눕게 올라가요.',
+  leadArm: '탑에서 왼팔이 굽어요. 스윙 반지름이 줄어 거리와 타점이 흔들려요.'
 };
 const sd = a => { const m = a.reduce((x, y) => x + y, 0) / a.length; return Math.sqrt(a.reduce((x, y) => x + (y - m) ** 2, 0) / a.length); };
 async function finishSet(idx, isLive) {
