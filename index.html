@@ -197,7 +197,7 @@ footer{font-size:13px;color:var(--mut)}
    <ul class="tips">
     <li><b>내 오른쪽, 손 높이로</b>공과 타깃을 잇는 선을 뒤로 늘인 곳, 내 오른쪽 2~3m에서 타깃 쪽을 향해 허리~손 높이로 세워요. 왼손잡이는 왼쪽이에요.</li>
     <li><b>몸 전체가 보이게</b>머리부터 발, 피니시 때 손까지 화면에 들어오게 해요.</li>
-    <li><b>켜 두고 치기만</b>카메라를 켜 두면 어드레스 때 녹화를 시작하고, 피니시가 끝나면 바로 분석해 다시 보여줘요.</li>
+    <li><b>켜 두고 치기만</b>카메라를 켜 두고 몸 전체가 보이면 계속 녹화하다가, 스윙을 알아서 찾아 바로 분석해요.</li>
     <li><b>밝고 고정되게</b>삼각대나 가방에 기대 세우고, 가능하면 60fps로 찍어요.</li>
    </ul>
   </div>
@@ -540,6 +540,15 @@ async function pass(t0, t1, step, p0, p1, label) {
   return out;
 }
 async function analyseVideo(hint) {
+  if (hint && hint.frames && hint.frames.filter(f => f.lm).length > 20) {
+    // the poses tracked live while recording: no need to scan the recorded file again
+    progress(0.5, '스윙 정리 중…');
+    const a = Math.max(0, hint.a), b = Math.min(dur + 0.2, hint.b);
+    frames = hint.frames.filter(f => f.t >= a && f.t <= b).map(f => ({ t: Math.min(f.t, dur), lm: f.lm }));
+    build();
+    progress(1, '정리 중…');
+    return; // scanning a recorded webm frame by frame is very slow on phones, so a failed live read is reported, not retried
+  }
   if (hint) {
     const a = Math.max(0, hint.a), b = Math.min(dur, hint.b);
     frames = await pass(a, b, 1 / 40, 0, 1, '스윙 분석 중');
@@ -1058,7 +1067,7 @@ function liveFail(e) {
 }
 async function startLive() {
   $('liveMsg').textContent = '';
-  say('자동 분석을 시작해요. 어드레스 하면 녹화돼요.');
+  say('자동 분석을 시작해요. 화면에 몸 전체가 보이면 녹화돼요.');
   try { actx = actx || new (window.AudioContext || window.webkitAudioContext)(); actx.resume(); } catch (e) {}
   if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || !window.MediaRecorder) return liveFail(null);
   let stream;
@@ -1075,7 +1084,7 @@ async function startLive() {
   if (!busy) await ensureMode('VIDEO');
   keepAwake();
   sizeCam();
-  setLive('어드레스 자세를 잡으면 녹화가 시작돼요', '어드레스 하세요');
+  setLive('몸 전체가 화면에 들어오면 녹화가 시작돼요', '준비 중');
   const tick = () => {
     if (!LV || LV.stream !== stream) return;
     try { liveFrame(); } catch (e) {}
@@ -1097,15 +1106,23 @@ function stopLive() {
 function sizeCam() { const d = devicePixelRatio || 1, b = pip.getBoundingClientRect(); camOv.width = Math.round(b.width * d); camOv.height = Math.round(b.height * d); }
 const camRo = new ResizeObserver(sizeCam);
 camRo.observe(pip);
+// webm first: Chrome on Android can claim mp4 support and then fail to start; Safari falls through to mp4
+const REC_TYPES = ['video/webm;codecs=vp8', 'video/webm;codecs=vp9', 'video/webm', 'video/mp4;codecs=avc1', 'video/mp4', ''];
 function startRec() {
-  const mt = ['video/mp4;codecs=avc1', 'video/mp4', 'video/webm;codecs=vp9', 'video/webm;codecs=vp8', 'video/webm'].find(m => MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported(m));
-  const rec = new MediaRecorder(LV.stream, mt ? { mimeType: mt, videoBitsPerSecond: 6e6 } : {});
-  LV.chunks = [];
-  rec.ondataavailable = e => { if (e.data && e.data.size) LV && LV.chunks.push(e.data); };
-  LV.rec = rec; LV.recT0 = performance.now() / 1000;
-  rec.onstart = () => { if (LV) LV.recT0 = performance.now() / 1000; };
-  rec.start();
-  pip.classList.add('rec');
+  for (const mt of REC_TYPES) {
+    if (mt && !(MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported(mt))) continue;
+    try {
+      const rec = new MediaRecorder(LV.stream, mt ? { mimeType: mt, videoBitsPerSecond: 5e6 } : {});
+      const chunks = [];
+      rec.ondataavailable = e => { if (e.data && e.data.size) chunks.push(e.data); };
+      rec.start();
+      LV.rec = rec; LV.chunks = chunks; LV.recT0 = performance.now() / 1000; LV.recFrames = []; LV.wasLow = false; LV.lowSince = null;
+      rec.onstart = () => { if (LV && LV.rec === rec) LV.recT0 = performance.now() / 1000; };
+      pip.classList.add('rec');
+      return true;
+    } catch (e) { LV.recErr = (mt || 'default') + ': ' + (e && e.message || e); }
+  }
+  return false;
 }
 function stopRec(keep) {
   return new Promise(res => {
@@ -1126,10 +1143,10 @@ async function finishSwing(now) {
   const t0 = L0.recT0, a = Math.max(L0.armT - 0.6, L0.topT - 3) - t0, b = now - t0 + 0.3;
   await new Promise(r => setTimeout(r, 300));
   const blob = await stopRec(true);
-  if (!blob || !blob.size) { L0.state = 'idle'; setLive('녹화를 저장하지 못했어요. 다시 어드레스 하세요', '다시 어드레스'); return; }
+  if (!blob || !blob.size) { L0.state = 'idle'; setLive('녹화를 저장하지 못했어요. 다시 쳐 주세요', '다시 쳐 주세요'); return; }
   const N = +$('setN').value;
   if (N > 1) setLive(`${(L0.set || []).length + 1}번째 스윙 분석 중…`, '분석 중…');
-  const ok = await loadClip(URL.createObjectURL(blob), { a, b }, N > 1);
+  const ok = await loadClip(URL.createObjectURL(blob), { a, b, frames: L0.recFrames }, N > 1);
   if (!LV || LV !== L0) return;
   await ensureMode('VIDEO');
   LV.state = 'idle'; LV.addrSince = null; LV.buf = [];
@@ -1141,6 +1158,7 @@ async function finishSwing(now) {
     if (k < N) {
       beep(1, 990);
       setLive(`${k}/${N} 완료 · 다음 스윙 하세요`, `${k}/${N} 완료`);
+      LV.hold = performance.now() / 1000 + 4;
       say(`${k}번째 완료.`);
       return;
     }
@@ -1152,6 +1170,7 @@ async function finishSwing(now) {
   if (ok) {
     beep(2, 990);
     setLive(`${CLUBS[A.club].name} ${A.score}점 · ${A.coach.title}`, `${A.score}점 · 다음 스윙 대기`);
+    LV.hold = performance.now() / 1000 + 10;
     setTimeout(() => say(`${A.score}점. ${A.coach.title}. ${DR[A.coach.dr].feel}.`), 500);
   }
   else setLive('스윙을 잘 잡지 못했어요. 몸 전체가 보이게 하고 다시 쳐 보세요', '다시 어드레스');
@@ -1166,6 +1185,7 @@ function liveFrame() {
   $('fpsSt').textContent = `인식 ${Math.round(LV.fps)}fps`;
   drawCam(lm);
   const t = now / 1000, cw = camV.videoWidth, ch = camV.videoHeight;
+  if (LV.rec && LV.recFrames && !LV.restarting) LV.recFrames.push({ t: t - LV.recT0, lm });
   // seen from the side, the far shoulder, hip and wrist are often hidden, and the hands blur mid-swing: ask only for one side of the torso
   const seen = lm && Math.max(vis(lm, 11), vis(lm, 12)) > 0.3 && Math.max(vis(lm, 23), vis(lm, 24)) > 0.3;
   if (!seen) {
@@ -1179,30 +1199,31 @@ function liveFrame() {
   while (LV.buf.length && LV.buf[0].t < t - 3) LV.buf.shift();
   const pv = LV.buf.find(b => b.t >= t - 0.25) || LV.buf[0];
   const spd = pv && t - pv.t > 0.05 ? Math.hypot(d.wx - pv.d.wx, d.wy - pv.d.wy) / (t - pv.t) / L : 0;
-  const tilt = Math.abs(Math.atan2(d.sx - d.hx, d.hy - d.sy)) * 180 / Math.PI;
   const low = d.wy > d.hy - 0.15 * L;
   const feet = [27, 28, 29, 30, 31, 32].some(i => vis(lm, i) > 0.3 && lm[i].y < 0.99);
   const ys = [0, 11, 12, 23, 24, 27, 28].map(i => lm[i].y), bodyH = Math.max(...ys) - Math.min(...ys);
-  const addr = low && tilt > 12 && spd < 0.6;
+  // recording runs whenever the golfer is in frame (no exact address pose needed); it restarts in quiet moments to stay short
   if (st === 'idle') {
-    if (lm[0].y < 0.02) { setLive('머리가 잘려요. 카메라를 조금 더 멀리 두세요', '머리까지 보이게'); LV.addrSince = null; return; }
-    if (!feet) { setLive('발까지 보이게 카메라를 조금 더 멀리 두세요', '발까지 보이게'); LV.addrSince = null; return; }
-    if (bodyH < 0.3) { setLive('사람이 너무 작게 보여요. 카메라를 1m쯤 가까이 두세요', '조금 더 가까이'); LV.addrSince = null; return; }
-    if (addr) {
-      LV.addrSince = LV.addrSince || t;
-      if (t - LV.addrSince > 0.5) {
-        if (!V.paused) { autoLoop = false; V.pause(); }
-        startRec(); LV.state = 'armed'; LV.armT = t; LV.lastLow = t;
-        const N = +$('setN').value, k = (LV.set || []).length;
-        setLive(N > 1 ? `● 녹화 중 · ${k + 1}/${N}번째 스윙하세요` : '● 녹화 중 · 스윙하세요', N > 1 ? `● ${k + 1}/${N}` : '● 녹화 중');
-        beep(1, 880);
-      }
-    } else { LV.addrSince = null; if ((!A || $('app').hidden) && !(LV.set && LV.set.length)) setLive(+$('setN').value > 1 ? `어드레스 하면 녹화가 시작돼요 · ${$('setN').value}번 치면 한꺼번에 분석해요` : '어드레스 자세를 잡으면 녹화가 시작돼요', '어드레스 하세요'); }
+    if (lm[0].y < 0.02) return setLive('머리가 잘려요. 카메라를 조금 더 멀리 두세요', '머리까지 보이게');
+    if (!feet) return setLive('발까지 보이게 카메라를 조금 더 멀리 두세요', '발까지 보이게');
+    if (bodyH < 0.3) return setLive('사람이 너무 작게 보여요. 카메라를 1m쯤 가까이 두세요', '조금 더 가까이');
+    if (!startRec()) return setLive('이 브라우저에서 녹화를 시작할 수 없어요. 크롬 최신 버전으로 열어 주세요', '녹화 불가');
+    if (!V.paused) { autoLoop = false; V.pause(); }
+    LV.state = 'armed'; LV.armT = t; LV.lastLow = t;
+    const N = +$('setN').value, k = (LV.set || []).length;
+    const small = N > 1 ? `● ${k + 1}/${N}` : '● 녹화 중';
+    if (t < (LV.hold || 0)) $('pipSt').textContent = small; // keep the last result readable for a few seconds
+    else setLive(N > 1 ? `● 녹화 중 · ${k + 1}/${N}번째 스윙하세요` : '● 녹화 중 · 스윙하세요', small);
+    if (t - (LV.beepT || 0) > 8) { beep(1, 880); LV.beepT = t; }
   } else if (st === 'armed') {
-    if (low) LV.lastLow = t;
-    if (d.wy < d.sy + CLUBS[club].top * L) { LV.state = 'swing'; LV.topT = t; LV.downT = null; setLive('● 스윙 감지', '● 스윙'); }
-    else if (t - LV.lastLow > 3) { stopRec(false); LV.state = 'idle'; LV.addrSince = null; setLive('어드레스 자세를 잡으면 녹화가 시작돼요', '어드레스 하세요'); }
-    else if (t - LV.recT0 > 25 && addr) { stopRec(false).then(() => { if (LV && LV.state === 'armed') { startRec(); LV.armT = performance.now() / 1000; } }); }
+    if (low) { LV.lastLow = t; LV.lowSince = LV.lowSince || t; if (t - LV.lowSince > 0.2) LV.wasLow = true; } else LV.lowSince = null;
+    // a swing starts from hands held low (the address); hands already up, like a finish pose, do not count
+    if (LV.wasLow && d.wy < d.sy + CLUBS[club].top * L) { LV.state = 'swing'; LV.topT = t; LV.downT = null; setLive('● 스윙 감지', '● 스윙'); }
+    else if (LV.restarting) {}
+    else if ((t - LV.recT0 > 15 && low && spd < 0.8) || t - LV.recT0 > 40) {
+      LV.restarting = true;
+      stopRec(false).then(() => { if (LV) { LV.restarting = false; if (LV.state === 'armed' && startRec()) LV.armT = performance.now() / 1000; else if (LV.state === 'armed') LV.state = 'idle'; } });
+    }
   } else if (st === 'swing') {
     if (d.wy < d.sy + CLUBS[club].top * L && !LV.downT) LV.topT = t;
     if (!LV.downT && d.wy > (d.sy + d.hy) / 2) LV.downT = t;
@@ -1288,13 +1309,14 @@ async function finishSet(idx, isLive) {
   $('setSec').scrollIntoView({ block: 'start' });
   if (isLive) {
     setLive(`${n}번 평균 ${avg}점 · 핵심: ${topMain ? FN[topMain[0]] : '좋아요'} · 다음 세트를 시작하세요`, `${avg}점 · 다음 세트`);
+    if (LV) LV.hold = performance.now() / 1000 + 15;
     setTimeout(() => say(voice), 600);
   }
 }
 const FINISHED_SETS = [];
 $('setBody').addEventListener('click', e => { const b = e.target.closest('.srow'); if (b && !busy) { viewSession(+b.dataset.i, false).then(() => $('app').scrollIntoView({ block: 'start' })); } });
 try { const v = localStorage.getItem('golf-setn'); if (['1', '3', '5', '10'].includes(v)) $('setN').value = v; } catch (e) {}
-$('setN').addEventListener('change', () => { try { localStorage.setItem('golf-setn', $('setN').value); } catch (e) {} if (LV) { LV.set = []; setLive(+$('setN').value > 1 ? `${$('setN').value}번 치면 한꺼번에 분석해요. 어드레스 하세요` : '매 스윙마다 분석해요. 어드레스 하세요', '어드레스 하세요'); } });
+$('setN').addEventListener('change', () => { try { localStorage.setItem('golf-setn', $('setN').value); } catch (e) {} if (LV) { LV.set = []; setLive(+$('setN').value > 1 ? `${$('setN').value}번 치면 한꺼번에 분석해요. 그냥 치세요` : '매 스윙마다 분석해요. 그냥 치세요', '준비됨'); } });
 
 /* ---------- AI coach ---------- */
 let sampleFn = null, coachOK = false;
