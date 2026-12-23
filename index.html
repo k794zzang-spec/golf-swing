@@ -271,6 +271,7 @@ footer{font-size:13px;color:var(--mut)}
 <section class="band" id="setSec" hidden>
  <div class="wrap">
   <h2 id="setH">5번 스윙 정리</h2>
+  <p style="margin:-4px 0 16px"><button class="pri relive" hidden>카메라 켜고 다음 세트</button></p>
   <div class="setgrid" id="setBody"></div>
  </div>
 </section>
@@ -307,7 +308,8 @@ footer{font-size:13px;color:var(--mut)}
    <div class="coach" id="coachBox" hidden></div>
    <ul class="checks" id="checks"></ul>
    <div class="err" id="err" hidden></div>
-   <label class="btn pri again">다음 스윙 촬영<input type="file" id="cap2" accept="video/*" capture="environment"></label>
+   <button class="pri again relive" hidden>카메라 켜고 계속 치기</button>
+   <label class="btn again">한 번 촬영<input type="file" id="cap2" accept="video/*" capture="environment"></label>
    <div class="ctrls" style="margin-top:10px">
     <label class="btn" style="flex:1">다른 영상 불러오기<input type="file" id="pick2" accept="video/*"></label>
    </div>
@@ -503,7 +505,7 @@ async function loadClip(url, hint, quiet) {
     return false;
   } finally { busy = false; }
 }
-function onFile(f) { if (f && !busy) loadClip(URL.createObjectURL(f), null); }
+function onFile(f) { if (f && !busy) { if (LV) stopLive(); loadClip(URL.createObjectURL(f), null); } }
 function renderHist() {
   const h = $('hist');
   h.innerHTML = sessions.length < 2 ? '' : sessions.map((x, i) => `<button data-i="${i}" class="${i === curSess ? 'on' : ''}">${i + 1}번 ${CLUBS[x.club].name} · ${x.score == null ? '실패' : x.score + '점'}${x.ratio ? ' · ' + fmt(x.ratio) + ':1' : ''}</button>`).join('');
@@ -1078,6 +1080,8 @@ async function startLive() {
   await new Promise(r => camV.videoWidth ? r() : camV.addEventListener('loadedmetadata', r, { once: true }));
   pip.style.setProperty('--ar', camV.videoWidth / camV.videoHeight);
   show('intro', false); show('live', true);
+  autoLoop = false; V.pause();
+  document.querySelectorAll('.relive').forEach(b => { b.hidden = true; });
   LV = { stream, state: 'idle', buf: [], rec: null, chunks: [] };
   setLive('분석 엔진 준비 중…');
   try { await engineReady; } catch (e) { setLive('분석 엔진을 불러오지 못했어요'); return; }
@@ -1102,6 +1106,7 @@ function stopLive() {
   pip.classList.remove('rec');
   show('live', false);
   if ($('app').hidden) show('intro', true);
+  document.querySelectorAll('.relive').forEach(b => { b.hidden = false; });
 }
 function sizeCam() { const d = devicePixelRatio || 1, b = pip.getBoundingClientRect(); camOv.width = Math.round(b.width * d); camOv.height = Math.round(b.height * d); }
 const camRo = new ResizeObserver(sizeCam);
@@ -1165,6 +1170,7 @@ async function finishSwing(now) {
     const idx = LV.set.slice(); LV.set = [];
     beep(3, 990);
     await finishSet(idx, true);
+    stopLive();
     return;
   }
   if (ok) {
@@ -1172,6 +1178,7 @@ async function finishSwing(now) {
     setLive(`${CLUBS[A.club].name} ${A.score}점 · ${A.coach.title}`, `${A.score}점 · 다음 스윙 대기`);
     LV.hold = performance.now() / 1000 + 10;
     setTimeout(() => say(`${A.score}점. ${A.coach.title}. ${DR[A.coach.dr].feel}.`), 500);
+    stopLive(); // camera off while the result is reviewed; the relive button turns it back on
   }
   else setLive('스윙을 잘 잡지 못했어요. 몸 전체가 보이게 하고 다시 쳐 보세요', '다시 어드레스');
 }
@@ -1243,6 +1250,7 @@ function drawCam(lm) {
   ctx.stroke();
 }
 $('liveBtn').addEventListener('click', startLive);
+document.querySelectorAll('.relive').forEach(b => b.addEventListener('click', async () => { await startLive(); if (LV) $('live').scrollIntoView({ block: 'start' }); }));
 $('stopBtn').addEventListener('click', stopLive);
 $('flipBtn').addEventListener('click', async () => { facing = facing === 'user' ? 'environment' : 'user'; const keep = $('app').hidden; stopLive(); if (!keep) show('intro', false); await startLive(); });
 
