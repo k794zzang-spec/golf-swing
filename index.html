@@ -56,6 +56,8 @@ label.chk input{width:20px;height:20px;accent-color:var(--flag)}
 .pip video,.pip canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
 .pip .ps{position:absolute;left:8px;right:8px;bottom:8px;text-align:center;background:rgba(0,0,0,.62);color:#fff;border-radius:10px;padding:4px 8px;font-size:15px}
 .pip.rec{box-shadow:0 0 0 4px var(--flag)}
+.pip .fps{position:absolute;left:8px;top:8px;background:rgba(0,0,0,.55);color:#fff;border-radius:8px;padding:2px 8px;font-size:13px}
+body.hasres .pip .fps{display:none}
 body.hasres .pip{position:fixed;right:max(10px,env(safe-area-inset-right,0px));bottom:max(10px,env(safe-area-inset-bottom,0px));width:min(30vw,170px);z-index:30;border:2px solid #fff;box-shadow:0 8px 28px rgba(0,0,0,.45)}
 body.hasres .pip.rec{box-shadow:0 0 0 4px var(--flag),0 8px 28px rgba(0,0,0,.45)}
 body.hasres .pip .ps{font-size:12px;left:4px;right:4px;bottom:4px;padding:2px 4px}
@@ -240,7 +242,7 @@ footer{font-size:13px;color:var(--mut)}
    <button id="stopBtn">카메라 끄기</button>
    <div class="clubs" aria-label="채 선택"></div>
   </div>
-  <div class="pip" id="pip"><video id="cam" playsinline muted autoplay></video><canvas id="camOv"></canvas><div class="ps" id="pipSt"></div></div>
+  <div class="pip" id="pip"><video id="cam" playsinline muted autoplay></video><canvas id="camOv"></canvas><div class="ps" id="pipSt"></div><div class="fps" id="fpsSt"></div></div>
  </div>
 </section>
 
@@ -384,7 +386,7 @@ const engineReady = (async () => {
   const res = await fetch(new URL('./mp/pose_model.json', location.href).href);
   const b64 = (await res.json()).b64, bin = atob(b64), buf = new Uint8Array(bin.length);
   for (let i = 0; i < bin.length; i++) buf[i] = bin.charCodeAt(i);
-  const opts = d => ({ baseOptions: { modelAssetBuffer: buf, delegate: d }, runningMode: 'IMAGE', numPoses: 1, minPoseDetectionConfidence: .4, minPosePresenceConfidence: .4 });
+  const opts = d => ({ baseOptions: { modelAssetBuffer: buf, delegate: d }, runningMode: 'IMAGE', numPoses: 2, minPoseDetectionConfidence: .3, minPosePresenceConfidence: .3, minTrackingConfidence: .3 });
   try { lmk = await PoseLandmarker.createFromOptions(fileset, opts('GPU')); }
   catch (e) { lmk = await PoseLandmarker.createFromOptions(fileset, opts('CPU')); }
   $('engine').textContent = '분석 엔진 준비 완료 · 촬영하거나 영상을 고르세요';
@@ -392,6 +394,17 @@ const engineReady = (async () => {
 })().catch(e => { lmkErr = e; $('engine').textContent = '분석 엔진을 불러오지 못했어요: ' + (e && e.message || e); throw e; });
 
 /* ---------- helpers ---------- */
+// with several people in view (a driving range), keep the one who looks biggest: the golfer nearest the camera
+function pickPose(r) {
+  const all = r && r.landmarks || [];
+  let best = null, bh = 0;
+  for (const lm of all) {
+    const ys = [0, 11, 12, 23, 24, 27, 28].map(i => lm[i].y), h = Math.max(...ys) - Math.min(...ys);
+    if (h > bh) { bh = h; best = lm; }
+  }
+  return best;
+}
+const vis = (lm, i) => lm[i].visibility ?? 1;
 const mid = (a, b) => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
 const ang3 = (a, b, c) => { const v1 = [a.x - b.x, a.y - b.y], v2 = [c.x - b.x, c.y - b.y]; const d = (v1[0] * v2[0] + v1[1] * v2[1]) / (Math.hypot(...v1) * Math.hypot(...v2) || 1); return Math.acos(Math.max(-1, Math.min(1, d))) * 180 / Math.PI; };
 const near = t => { let lo = 0, hi = S.t.length - 1; while (hi - lo > 1) { const m = (lo + hi) >> 1; if (S.t[m] < t) lo = m; else hi = m; } return Math.abs(S.t[lo] - t) <= Math.abs(S.t[hi] - t) ? lo : hi; };
@@ -493,7 +506,7 @@ async function pass(t0, t1, step, p0, p1, label) {
     const t = t0 + i * step;
     await seekTo(t);
     let lm = null;
-    try { const r = lmk.detect(V); lm = r.landmarks && r.landmarks[0] || null; } catch (e) { lm = null; }
+    try { lm = pickPose(lmk.detect(V)); } catch (e) { lm = null; }
     out.push({ t: V.currentTime, lm });
     if (i % 3 === 0) progress(p0 + (p1 - p0) * (i + 1) / n, `${label} ${i + 1}/${n}`);
   }
@@ -1103,10 +1116,13 @@ function liveFrame() {
   if (st === 'analysing' || busy || mode !== 'VIDEO' || camV.readyState < 2) return drawCam(null);
   const now = performance.now();
   let lm = null;
-  try { const r = lmk.detectForVideo(camV, now); lm = r.landmarks && r.landmarks[0] || null; } catch (e) { lm = null; }
+  try { lm = pickPose(lmk.detectForVideo(camV, now)); } catch (e) { lm = null; }
+  LV.fps = LV.lastDet ? LV.fps * 0.9 + 0.1 * 1000 / Math.max(1, now - LV.lastDet) : 0; LV.lastDet = now;
+  $('fpsSt').textContent = `인식 ${Math.round(LV.fps)}fps`;
   drawCam(lm);
   const t = now / 1000, cw = camV.videoWidth, ch = camV.videoHeight;
-  const seen = lm && [11, 12, 23, 24, 15, 16].every(i => (lm[i].visibility ?? 1) > 0.4);
+  // seen from the side, the far shoulder, hip and wrist are often hidden, and the hands blur mid-swing: ask only for one side of the torso
+  const seen = lm && Math.max(vis(lm, 11), vis(lm, 12)) > 0.3 && Math.max(vis(lm, 23), vis(lm, 24)) > 0.3;
   if (!seen) {
     if (st === 'idle') setLive('사람이 잘 안 보여요. 몸 전체가 화면에 들어오게 해 주세요', '사람이 안 보여요');
     if (st !== 'idle' && t - (LV.lastSeen || t) > 2.5) { stopRec(false); LV.state = 'idle'; }
@@ -1120,10 +1136,13 @@ function liveFrame() {
   const spd = pv && t - pv.t > 0.05 ? Math.hypot(d.wx - pv.d.wx, d.wy - pv.d.wy) / (t - pv.t) / L : 0;
   const tilt = Math.abs(Math.atan2(d.sx - d.hx, d.hy - d.sy)) * 180 / Math.PI;
   const low = d.wy > d.hy - 0.15 * L;
-  const feet = [27, 28].some(i => (lm[i].visibility ?? 1) > 0.4 && lm[i].y < 0.99);
+  const feet = [27, 28, 29, 30, 31, 32].some(i => vis(lm, i) > 0.3 && lm[i].y < 0.99);
+  const ys = [0, 11, 12, 23, 24, 27, 28].map(i => lm[i].y), bodyH = Math.max(...ys) - Math.min(...ys);
   const addr = low && tilt > 12 && spd < 0.6;
   if (st === 'idle') {
+    if (lm[0].y < 0.02) { setLive('머리가 잘려요. 카메라를 조금 더 멀리 두세요', '머리까지 보이게'); LV.addrSince = null; return; }
     if (!feet) { setLive('발까지 보이게 카메라를 조금 더 멀리 두세요', '발까지 보이게'); LV.addrSince = null; return; }
+    if (bodyH < 0.3) { setLive('사람이 너무 작게 보여요. 카메라를 1m쯤 가까이 두세요', '조금 더 가까이'); LV.addrSince = null; return; }
     if (addr) {
       LV.addrSince = LV.addrSince || t;
       if (t - LV.addrSince > 0.5) {
