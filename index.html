@@ -203,7 +203,7 @@ footer{font-size:13px;color:var(--mut)}
    <p id="liveMsg" aria-live="polite"></p>
    <p class="note" id="engine">분석 엔진 준비 중…</p>
    <ul class="tips">
-    <li><b>내 오른쪽, 손 높이로</b>공과 타깃을 잇는 선을 뒤로 늘인 곳, 내 오른쪽 2~3m에서 타깃 쪽을 향해 허리~손 높이로 세워요. 왼손잡이는 왼쪽이에요.</li>
+    <li><b>내 오른쪽, 허리 높이로</b>공과 타깃을 잇는 선을 뒤로 늘인 곳, 내 오른쪽 2~3m에서 타깃 쪽을 향해 허리~손 높이로 세워요. 머리부터 발까지 다 들어오게, 높으면 살짝 아래로 기울여요. 왼손잡이는 왼쪽이에요.</li>
     <li><b>몸 전체가 보이게</b>머리부터 발, 피니시 때 손까지 화면에 들어오게 해요.</li>
     <li><b>켜 두고 치기만</b>카메라를 켜 두고 몸 전체가 보이면 계속 녹화하다가, 스윙을 알아서 찾아 바로 분석해요.</li>
     <li><b>밝고 고정되게</b>삼각대나 가방에 기대 세우고, 가능하면 60fps로 찍어요.</li>
@@ -247,7 +247,7 @@ footer{font-size:13px;color:var(--mut)}
      <circle cx="30" cy="38" r="8" fill="#ff5a36"/>
     </g>
     <path d="M178 300 Q220 286 246 288" stroke="#fff" stroke-width="2.5" fill="none" stroke-dasharray="4 6"/>
-    <text x="40" y="250" fill="#10201a" font-size="15" font-weight="700">폰: 내 오른쪽 2~3m, 손 높이</text>
+    <text x="40" y="250" fill="#10201a" font-size="15" font-weight="700">폰: 내 오른쪽 2~3m, 허리 높이</text>
    </svg>
   </div>
  </div>
@@ -1239,7 +1239,8 @@ async function makeKeys() {
 /* ---------- live camera ---------- */
 const LIVE_URL = 'https://k794zzang-spec.github.io/golf-swing/';
 const camV = $('cam'), camOv = $('camOv'), pip = $('pip');
-let LV = null, facing = 'user', actx = null, wake = null;
+let LV = null, facing = 'user', actx = null, wake = null, cams = [], camId = null;
+try { camId = localStorage.getItem('golf-cam'); } catch (e) {}
 function setLive(txt, small) { $('liveSt').textContent = txt; $('pipSt').textContent = small || txt; }
 function beep(n, f) {
   if (!actx || !$('snd').checked) return;
@@ -1269,8 +1270,18 @@ async function startLive() {
   try { actx = actx || new (window.AudioContext || window.webkitAudioContext)(); actx.resume(); } catch (e) {}
   if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || !window.MediaRecorder) return liveFail(null);
   let stream;
-  try { stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: facing, width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 60 } } }); }
-  catch (e) { return liveFail(e); }
+  // 4:3 at 30fps uses the whole sensor; 16:9 or 60fps modes on many Android phones crop the picture (looks zoomed in)
+  const base = { width: { ideal: 1280 }, height: { ideal: 960 }, aspectRatio: { ideal: 4 / 3 }, frameRate: { ideal: 30 } };
+  try { stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: camId ? { ...base, deviceId: { exact: camId } } : { ...base, facingMode: facing } }); }
+  catch (e) {
+    if (camId) { camId = null; try { localStorage.removeItem('golf-cam'); } catch (x) {} return startLive(); }
+    return liveFail(e);
+  }
+  const trk = stream.getVideoTracks()[0];
+  try { const c = trk.getCapabilities && trk.getCapabilities(); if (c && c.zoom) await trk.applyConstraints({ advanced: [{ zoom: c.zoom.min }] }); } catch (e) {}
+  try { cams = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'videoinput'); } catch (e) { cams = []; }
+  const curCam = (trk.getSettings && trk.getSettings().deviceId) || camId;
+  $('flipBtn').textContent = cams.length > 2 ? `렌즈 바꾸기 (${Math.max(1, cams.findIndex(d => d.deviceId === curCam) + 1)}/${cams.length})` : '카메라 전환';
   camV.srcObject = stream;
   try { await camV.play(); } catch (e) {}
   await new Promise(r => camV.videoWidth ? r() : camV.addEventListener('loadedmetadata', r, { once: true }));
@@ -1408,7 +1419,7 @@ function liveFrame() {
   // recording runs whenever the golfer is in frame (no exact address pose needed); it restarts in quiet moments to stay short
   if (st === 'idle') {
     if (lm[0].y < 0.02) return setLive('머리가 잘려요. 카메라를 조금 더 멀리 두세요', '머리까지 보이게');
-    if (!feet) return setLive('발까지 보이게 카메라를 조금 더 멀리 두세요', '발까지 보이게');
+    if (!feet) return setLive(cams.length > 2 ? '발이 안 보여요. 폰을 허리 높이로 낮춰 조금 아래로 기울이거나, [렌즈 바꾸기]로 넓게 찍히는 렌즈를 골라 보세요' : '발이 안 보여요. 폰을 허리 높이로 낮춰 조금 아래로 기울이거나, 한두 걸음 뒤로 두세요', '발까지 보이게');
     if (bodyH < 0.3) return setLive('사람이 너무 작게 보여요. 카메라를 1m쯤 가까이 두세요', '조금 더 가까이');
     if (!startRec()) return setLive('이 브라우저에서 녹화를 시작할 수 없어요. 크롬 최신 버전으로 열어 주세요', '녹화 불가');
     if (!V.paused) { autoLoop = false; V.pause(); }
@@ -1448,7 +1459,14 @@ function drawCam(lm) {
 $('liveBtn').addEventListener('click', startLive);
 document.querySelectorAll('.relive').forEach(b => b.addEventListener('click', async () => { await startLive(); if (LV) $('live').scrollIntoView({ block: 'start' }); }));
 $('stopBtn').addEventListener('click', stopLive);
-$('flipBtn').addEventListener('click', async () => { facing = facing === 'user' ? 'environment' : 'user'; const keep = $('app').hidden; stopLive(); if (!keep) show('intro', false); await startLive(); });
+$('flipBtn').addEventListener('click', async () => {
+  // with more than two cameras (e.g. a wide-angle back lens), step through all of them
+  const cur = LV && LV.stream.getVideoTracks()[0].getSettings().deviceId;
+  if (cams.length > 2) { const i = cams.findIndex(d => d.deviceId === cur); camId = cams[(i + 1) % cams.length].deviceId; }
+  else { camId = null; facing = facing === 'user' ? 'environment' : 'user'; }
+  try { camId ? localStorage.setItem('golf-cam', camId) : localStorage.removeItem('golf-cam'); } catch (e) {}
+  const keep = $('app').hidden; stopLive(); if (!keep) show('intro', false); await startLive();
+});
 
 /* ---------- set report ---------- */
 const WHY = {
